@@ -109,23 +109,31 @@ def test_a_429_a_5xx_a_dropped_connection_or_a_timeout_is_asked_again_after_each
 
 def test_a_failure_that_outlasts_every_wait_is_raised_never_read_as_missing():
     seen, slept = [], []
-    exists = served_by(BASE, "r", failing_then([http_error(429)] * 3, 200, seen), sleep=slept.append, waits=(5.0, 20.0))
-    with pytest.raises(urllib.error.HTTPError, match="429"):
+    last = http_error(502)
+    exists = served_by(BASE, "r", failing_then([http_error(429), http_error(503), last], 200, seen), sleep=slept.append, waits=(5.0, 20.0))
+    with pytest.raises(urllib.error.HTTPError) as raised:
         exists("img_general_pitem_2-004.webp")
+    assert raised.value is last
     assert len(seen) == 3
 
 
 def test_any_other_status_is_raised_at_once_without_asking_again():
-    for code in (403, 400):
+    for code in (403, 400, 600):
         seen, slept = [], []
         exists = served_by(BASE, "r", failing_then([http_error(code)], 200, seen), sleep=slept.append, waits=(5.0, 20.0))
         with pytest.raises(urllib.error.HTTPError):
             exists("img_general_pitem_2-004.webp")
         assert (len(seen), slept) == (1, [])
+    seen, slept = [], []
+    exists = served_by(BASE, "r", failing_then([], 204, seen), sleep=slept.append, waits=(5.0, 20.0))
+    with pytest.raises(RuntimeError, match="HTTP 204"):
+        exists("img_general_pitem_2-004.webp")
+    assert (len(seen), slept) == (1, [])
 
 
 def test_a_retry_after_in_seconds_stretches_the_wait_up_to_a_minute():
     slept = []
-    exists = served_by(BASE, "r", failing_then([http_error(429, "12"), http_error(429, "600"), http_error(429, "soon")], 200, []), sleep=slept.append, waits=(5.0, 20.0, 5.0))
+    retry_afters = ["12", "600", "soon", "\u00b2", " 7 "]
+    exists = served_by(BASE, "r", failing_then([http_error(429, r) for r in retry_afters], 200, []), sleep=slept.append, waits=(5.0, 20.0, 5.0, 5.0, 5.0))
     assert exists("img_general_pitem_2-004.webp") is True
-    assert slept == [12.0, 60.0, 5.0]
+    assert slept == [12.0, 60.0, 5.0, 5.0, 7.0]

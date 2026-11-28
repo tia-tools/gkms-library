@@ -15,6 +15,7 @@ other status raises at once.
 from __future__ import annotations
 
 import http.client
+import re
 import sys
 import time
 import urllib.error
@@ -43,14 +44,14 @@ def head_url(base_url: str, file_name: str, run: str) -> str:
 def unanswered(e: BaseException) -> bool:
     """True for a failure worth asking again: a 429, a 5xx, or no HTTP answer at all."""
     if isinstance(e, urllib.error.HTTPError):
-        return e.code == 429 or e.code >= 500
+        return e.code == 429 or 500 <= e.code < 600
     return isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException))
 
 
 def wait_after(e: BaseException, wait: float) -> float:
     """`wait`, or the failure's `Retry-After` in seconds when that is longer, at most `MAX_WAIT`."""
     retry_after = e.headers.get("Retry-After") if isinstance(e, urllib.error.HTTPError) and e.headers is not None else None
-    if retry_after is not None and retry_after.strip().isdigit():
+    if retry_after is not None and re.fullmatch(r"[0-9]+", retry_after.strip()):
         return min(max(wait, float(retry_after)), MAX_WAIT)
     return wait
 

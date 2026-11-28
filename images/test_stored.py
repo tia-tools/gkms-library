@@ -1,3 +1,5 @@
+import email.message
+import http.client
 import urllib.error
 
 import pytest
@@ -40,7 +42,7 @@ def test_the_question_is_a_head_of_the_public_copy_with_the_runs_own_query_strin
 
 
 def test_404_means_missing_and_any_other_status_is_no_answer():
-    exists = served_by(BASE, "r", opener({"2-004": 404, "2-005": 500, "2-006": 403, "2-007": 204}, []))
+    exists = served_by(BASE, "r", opener({"2-004": 404, "2-005": 500, "2-006": 403, "2-007": 204}, []), sleep=lambda s: None)
     assert exists("img_general_pitem_2-004.webp") is False
     with pytest.raises(urllib.error.HTTPError):
         exists("img_general_pitem_2-005.webp")
@@ -68,3 +70,62 @@ def test_ask_all_stops_on_the_first_error_instead_of_reading_it_as_missing():
 
     with pytest.raises(RuntimeError):
         ask_all(["img_general_pitem_2-001.webp"], exists)
+
+
+class Disconnect(http.client.RemoteDisconnected):
+    pass
+
+
+def failing_then(failures, final, seen):
+    """A fake urlopen that raises each of `failures` in turn, then answers `final`; records each try."""
+    left = list(failures)
+
+    def urlopen(req, timeout):
+        seen.append(req.full_url)
+        if left:
+            raise left.pop(0)
+        if final >= 400:
+            raise urllib.error.HTTPError(req.full_url, final, "error", None, None)
+        return Response(final)
+
+    return urlopen
+
+
+def http_error(code, retry_after=None):
+    headers = email.message.Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError(BASE, code, "error", headers, None)
+
+
+def test_a_429_a_5xx_a_dropped_connection_or_a_timeout_is_asked_again_after_each_wait():
+    for failure in (http_error(429), http_error(503), Disconnect("Remote end closed connection without response"), TimeoutError("timed out"), urllib.error.URLError("reset")):
+        seen, slept = [], []
+        exists = served_by(BASE, "r", failing_then([failure, failure], 404, seen), sleep=slept.append, waits=(5.0, 20.0))
+        assert exists("img_general_pitem_2-004.webp") is False
+        assert len(seen) == 3
+        assert slept == [5.0, 20.0]
+
+
+def test_a_failure_that_outlasts_every_wait_is_raised_never_read_as_missing():
+    seen, slept = [], []
+    exists = served_by(BASE, "r", failing_then([http_error(429)] * 3, 200, seen), sleep=slept.append, waits=(5.0, 20.0))
+    with pytest.raises(urllib.error.HTTPError, match="429"):
+        exists("img_general_pitem_2-004.webp")
+    assert len(seen) == 3
+
+
+def test_any_other_status_is_raised_at_once_without_asking_again():
+    for code in (403, 400):
+        seen, slept = [], []
+        exists = served_by(BASE, "r", failing_then([http_error(code)], 200, seen), sleep=slept.append, waits=(5.0, 20.0))
+        with pytest.raises(urllib.error.HTTPError):
+            exists("img_general_pitem_2-004.webp")
+        assert (len(seen), slept) == (1, [])
+
+
+def test_a_retry_after_in_seconds_stretches_the_wait_up_to_a_minute():
+    slept = []
+    exists = served_by(BASE, "r", failing_then([http_error(429, "12"), http_error(429, "600"), http_error(429, "soon")], 200, []), sleep=slept.append, waits=(5.0, 20.0, 5.0))
+    assert exists("img_general_pitem_2-004.webp") is True
+    assert slept == [12.0, 60.0, 5.0]

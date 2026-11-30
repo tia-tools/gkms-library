@@ -5,11 +5,12 @@
  *     bun src/r2-object.ts get <bucket> <key> <file>
  *     bun src/r2-object.ts list <bucket> [<prefix>]      # every key under the prefix, one per line on stdout
  *
- * Exits 0 when it worked, 1 with the reason on stderr when it did not, 2 on bad usage. The way in,
- * S3 key pair or Wrangler login, is `r2.ts`'s; a listing needs the key pair.
+ * Exits 0 when it worked, 1 with the reason on stderr when it did not, 2 on bad usage, and 3 when
+ * this machine cannot list at all (no key pair, or half of one), which no retry would change. The
+ * way in, S3 key pair or Wrangler login, is `r2.ts`'s; a listing needs the key pair.
  */
 
-import { getOnce, listOnce, putOnce, realIo } from "./r2.ts";
+import { getOnce, listOnce, putOnce, realIo, s3AccessFrom } from "./r2.ts";
 
 const USAGE = "usage: bun src/r2-object.ts put <bucket> <key> <file> <content type> <cache control> | get <bucket> <key> <file> | list <bucket> [<prefix>]";
 
@@ -39,26 +40,42 @@ export function parse(args: readonly string[]): Command | undefined {
   return args[0] === "list" ? parseList(args) : parseObject(args);
 }
 
+/** Prints every key under the prefix, one per line; exit 3 when this machine cannot list at all. */
+async function list(bucket: string, prefix: string): Promise<number> {
+  let unable: string | undefined;
+  try {
+    if (s3AccessFrom(realIo.env) === undefined) unable = "listing a bucket needs the S3 key pair (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID); Wrangler cannot list";
+  } catch (e) {
+    unable = e instanceof Error ? e.message : String(e);
+  }
+  if (unable !== undefined) {
+    console.error(`list ${bucket}/${prefix} failed: ${unable}`);
+    return 3;
+  }
+  const listed = await listOnce(bucket, prefix, realIo);
+  if ("error" in listed) {
+    console.error(`list ${bucket}/${prefix} failed: ${listed.error}`);
+    return 1;
+  }
+  process.stdout.write(listed.keys.map((key) => `${key}\n`).join(""));
+  return 0;
+}
+
 async function main(args: readonly string[]): Promise<number> {
   const command = parse(args);
   if (command === undefined) {
     console.error(USAGE);
     return 2;
   }
+  if (command.verb === "list") return list(command.bucket, command.prefix);
   let error: string | undefined;
   try {
-    if (command.verb === "list") {
-      const listed = await listOnce(command.bucket, command.prefix, realIo);
-      if ("keys" in listed) process.stdout.write(listed.keys.map((key) => `${key}\n`).join(""));
-      else error = listed.error;
-    } else {
-      error = command.verb === "put" ? await putOnce({ key: command.key, file: command.file, contentType: command.contentType, cacheControl: command.cacheControl }, command.bucket, realIo) : await getOnce(command.bucket, command.key, command.file, realIo);
-    }
+    error = command.verb === "put" ? await putOnce({ key: command.key, file: command.file, contentType: command.contentType, cacheControl: command.cacheControl }, command.bucket, realIo) : await getOnce(command.bucket, command.key, command.file, realIo);
   } catch (e) {
     // A configuration error from r2.ts, such as a half-set key pair: its message names variables, never their values.
     error = e instanceof Error ? e.message : String(e);
   }
-  if (error !== undefined) console.error(`${command.verb} ${command.bucket}/${command.verb === "list" ? command.prefix : command.key} failed: ${error}`);
+  if (error !== undefined) console.error(`${command.verb} ${command.bucket}/${command.key} failed: ${error}`);
   return error === undefined ? 0 : 1;
 }
 

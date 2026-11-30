@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from r2 import R2_OBJECT, RETRY_WAITS, get, put
+from r2 import R2_OBJECT, RETRY_WAITS, get, list_keys, put
 
 
 class Command:
@@ -61,3 +61,46 @@ def test_get_reads_one_object_into_a_file_creating_its_directory(tmp_path):
 def test_the_command_is_the_data_sides_one_way_into_a_bucket():
     assert R2_OBJECT.is_file()
     assert R2_OBJECT.read_text().find("putOnce") != -1
+
+
+class Lister:
+    """Answers each listing with the next of `outcomes`: an exit code, or the keys printed on success."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.commands = []
+
+    def __call__(self, command, check, stdout, text):
+        assert (check, stdout, text) == (True, subprocess.PIPE, True)
+        self.commands.append(command)
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, int):
+            raise subprocess.CalledProcessError(outcome, command)
+        return subprocess.CompletedProcess(command, 0, stdout="".join(f"{k}\n" for k in outcome))
+
+
+def test_list_keys_is_one_listing_of_the_prefix_read_line_by_line():
+    lister, slept = Lister(["img/w48/a.webp", "img/w48/b.webp"]), []
+    assert list_keys("gkms-library", "img/", run=lister, sleep=slept.append) == {"img/w48/a.webp", "img/w48/b.webp"}
+    assert lister.commands == [["bun", str(R2_OBJECT), "list", "gkms-library", "img/"]]
+    assert list_keys("gkms-library-masters", run=Lister([]), sleep=slept.append) == set()
+    assert slept == []
+
+
+def test_a_failed_listing_is_tried_again_and_the_last_failure_raised():
+    lister, slept = Lister(1, ["x"]), []
+    assert list_keys("gkms-library", "img/", run=lister, sleep=slept.append) == {"x"}
+    assert slept == [RETRY_WAITS[0]]
+    lister, slept = Lister(1, 1, 7), []
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        list_keys("gkms-library", "img/", run=lister, sleep=slept.append)
+    assert raised.value.returncode == 7
+    assert slept == list(RETRY_WAITS)
+
+
+def test_a_machine_that_cannot_list_or_bad_usage_is_raised_at_once():
+    for code in (2, 3):
+        lister, slept = Lister(code, ["x"]), []
+        with pytest.raises(subprocess.CalledProcessError):
+            list_keys("gkms-library", "img/", run=lister, sleep=slept.append)
+        assert (len(lister.commands), slept) == (1, [])

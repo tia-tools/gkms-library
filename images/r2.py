@@ -1,4 +1,5 @@
-"""Writes one object to an R2 bucket, or reads one. The only module here that touches a bucket.
+"""Writes one object to an R2 bucket, reads one, or lists a bucket's keys. The only module here that
+touches a bucket.
 
 Each put or get is one `bun src/r2-object.ts` command, so the data side's `src/r2.ts` decides the way
 in for both sides: R2's S3-compatible API with the key pair in R2_ACCESS_KEY_ID and
@@ -21,6 +22,9 @@ R2_OBJECT = Path(__file__).resolve().parent.parent / "src" / "r2-object.ts"
 # with a transient error (seen in gakumas-supportcards on 2026-10-31: `500`, code 10500 "Internal
 # authentication error" after 21 good puts with the same login); a long upload must not stop on it.
 RETRY_WAITS: tuple[float, ...] = (5.0, 20.0)
+# `src/r2-object.ts` exit codes no retry would change: bad usage, and a machine that cannot list at
+# all (no key pair, or half of one; Wrangler cannot list).
+NOT_RETRIED = (2, 3)
 
 
 def put(
@@ -55,3 +59,29 @@ def get(bucket: str, key: str, path: Path, run: Callable[..., object] = subproce
     """One object get (`src/r2-object.ts get`) into `path`. For the masters sync."""
     path.parent.mkdir(parents=True, exist_ok=True)
     run(["bun", str(R2_OBJECT), "get", bucket, key, str(path)], check=True)
+
+
+def list_keys(
+    bucket: str,
+    prefix: str = "",
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    waits: Sequence[float] = RETRY_WAITS,
+) -> set[str]:
+    """Every key under `prefix` in `bucket` (`src/r2-object.ts list`), through R2's S3 API, which
+    needs the key pair. A failed listing is tried again after each of `waits`, then the last failure
+    is raised; one that no retry would change is raised at once."""
+    command = ["bun", str(R2_OBJECT), "list", bucket, prefix]
+
+    def once() -> set[str]:
+        return set(run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines())
+
+    for wait in waits:
+        try:
+            return once()
+        except subprocess.CalledProcessError as e:
+            if e.returncode in NOT_RETRIED:
+                raise
+            print(f"list {bucket}/{prefix} failed (exit {e.returncode}); trying again in {wait:g} s", file=sys.stderr)
+            sleep(wait)
+    return once()

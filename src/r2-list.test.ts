@@ -72,6 +72,11 @@ describe("parseListPage", () => {
       "two keys in one Contents and none in the next": whole.replace("<Key>b</Key>", "").replace("<Key>a</Key>", "<Key>a</Key><Key>b</Key>"),
       "a KeyCount that is not a whole number": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount>2.0</KeyCount>"),
       "a Contents left open at the end": whole.replace("<IsTruncated>", "<Contents><IsTruncated>"),
+      "an empty-element Contents": page([]).replace("<IsTruncated>", "<Contents/><IsTruncated>").replace("<KeyCount>0</KeyCount>", ""),
+      "an empty-element KeyCount": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount/>"),
+      "two KeyCounts": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount>2</KeyCount><KeyCount>2</KeyCount>"),
+      "a lone surrogate": page(["a&#xD800;b"]),
+      "a character XML forbids": page(["a&#0;b"]),
       "a Key outside any Contents": whole.replace("<Name>", "<Key>stray</Key><Name>").replace("<KeyCount>2</KeyCount>", ""),
       "a truncated page with no token": whole.replace("<IsTruncated>false", "<IsTruncated>true"),
     };
@@ -94,6 +99,13 @@ describe("listOnce", () => {
   test("a refused page is the failure, with the status and R2's code only", async () => {
     const { io } = world(S3_ENV, [new Response(page(["img/a.webp"], "t1")), new Response("<Error><Code>AccessDenied</Code><Message>key-id</Message></Error>", { status: 403 })]);
     expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "403 AccessDenied" });
+  });
+
+  test("a page that is not valid UTF-8 is a failure, never a key with a replacement character", async () => {
+    const bytes = new TextEncoder().encode(page(["img/a.webp"]));
+    bytes[bytes.indexOf("a".charCodeAt(0), new TextDecoder().decode(bytes).indexOf("<Key>"))] = 0xff;
+    const { io } = world(S3_ENV, [new Response(bytes)]);
+    expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "the listing is not valid UTF-8" });
   });
 
   test("a page answered with any status but 200, a 206 included, is a failure", async () => {

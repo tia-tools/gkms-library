@@ -94,12 +94,15 @@ const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
 /** The one message for any reference that cannot be read: the reply's own text is never logged. */
 const UNREADABLE_REFERENCE = "the listing holds a character reference it cannot read";
 
+/** XML 1.0's Char production: tab, newline, carriage return, and the ranges without surrogates or U+FFFE/U+FFFF. */
+const isXmlChar = (code: number): boolean => code === 0x9 || code === 0xa || code === 0xd || (code >= 0x20 && code <= 0xd7ff) || (code >= 0xe000 && code <= 0xfffd) || (code >= 0x10000 && code <= 0x10ffff);
+
 /** The code point a numeric reference (`#60`, `#x3C`) names, or undefined when it is not one. */
 function codePointOf(name: string): number | undefined {
   const hex = /^#x([0-9a-fA-F]{1,6})$/.exec(name)?.[1];
   const decimal = /^#([0-9]{1,7})$/.exec(name)?.[1];
   const code = hex !== undefined ? Number.parseInt(hex, 16) : decimal !== undefined ? Number.parseInt(decimal, 10) : undefined;
-  return code !== undefined && code <= 0x10ffff ? code : undefined;
+  return code !== undefined && isXmlChar(code) ? code : undefined;
 }
 
 /** XML text with its five named entities and its numeric references decoded. Every `&` must begin one of those; anything else throws. */
@@ -135,6 +138,7 @@ function wholeListing(xml: string): string {
   const root = body.slice(/^<\?xml[^>]*\?>/.exec(body)?.[0].length ?? 0).trimStart();
   if (!/^<ListBucketResult[\s>]/.test(root) || !body.endsWith("</ListBucketResult>")) throw new ListingError("the reply is not a whole ListBucketResult");
   if (/<!/.test(body)) throw new ListingError("the listing holds a comment, CDATA or a DOCTYPE");
+  if (/<(Contents|Key|KeyCount|IsTruncated|NextContinuationToken)\s*\/>/.test(body)) throw new ListingError("the listing holds an element in a form S3 does not send");
   return body;
 }
 
@@ -152,6 +156,7 @@ export function parseListPage(xml: string): { keys: string[]; next: string | und
   const truncated = [...body.matchAll(/<IsTruncated>([^<]*)<\/IsTruncated>/g)].map((m) => m[1]);
   if (truncated.length !== 1 || (truncated[0] !== "true" && truncated[0] !== "false")) throw new ListingError("the listing does not say once whether it is truncated");
   const keys = keysOf(body);
+  if (count(body, /<KeyCount>/g) > 1) throw new ListingError("the listing gives more than one KeyCount");
   const keyCount = /<KeyCount>([^<]*)<\/KeyCount>/.exec(body)?.[1];
   if (keyCount !== undefined && (!/^\d+$/.test(keyCount) || Number(keyCount) !== keys.length)) throw new ListingError(`the listing's KeyCount does not match the ${keys.length} keys it holds`);
   if (truncated[0] === "false") return { keys, next: undefined };
@@ -161,6 +166,15 @@ export function parseListPage(xml: string): { keys: string[]; next: string | und
 }
 
 /** What `r2-object.ts list` prints: one JSON line with the keys and their count, so a reader can tell a whole listing from one cut short. */
+/** The bytes as UTF-8, refusing invalid sequences: a replacement character would turn a stored key into another. */
+function utf8Strict(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ListingError("the listing is not valid UTF-8");
+  }
+}
+
 export function listingOutput(keys: readonly string[]): string {
   return `${JSON.stringify({ count: keys.length, keys })}\n`;
 }
@@ -272,7 +286,7 @@ export async function listOnce(bucket: string, prefix: string, io: Io): Promise<
     if (response.status !== 200) return { error: await failure(response) };
     let page: { keys: string[]; next: string | undefined };
     try {
-      page = parseListPage(await response.text());
+      page = parseListPage(utf8Strict(await response.arrayBuffer()));
     } catch (e) {
       // Only the parser's own messages are logged; a failed body read goes the way of any thrown error.
       return { error: e instanceof ListingError ? e.message : thrown(e) };

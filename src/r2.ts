@@ -76,26 +76,63 @@ export function s3GetRequest(access: S3Access, bucket: string, key: string, now:
 /** One page of a ListObjectsV2 of the keys under `prefix`; `token` is the previous page's NextContinuationToken. */
 export function s3ListRequest(access: S3Access, bucket: string, prefix: string, token: string | undefined, now: Date): HttpRequest {
   const path = encodePath(`/${bucket}`);
-  const query = canonicalQuery({ "list-type": "2", prefix, ...(token === undefined ? {} : { "continuation-token": token }) });
+  const query = canonicalQuery({ "list-type": "2", ...(prefix === "" ? {} : { prefix }), ...(token === undefined ? {} : { "continuation-token": token }) });
   const headers = sign({ method: "GET", host: access.host, path, query, headers: {}, payloadSha256: sha256Hex("") }, access.keys, R2_REGION, now);
   return { url: `https://${access.host}${path}?${query}`, method: "GET", headers };
 }
 
+/** A listing that cannot be read: its message is the library's own, safe to log. */
+export class ListingError extends Error {}
+
 const XML_ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const unescapeXml = (text: string): string => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name] ?? "");
+
+/** XML text with its five named entities and its numeric references decoded; any other entity throws. */
+function unescapeXml(text: string): string {
+  return text.replace(/&([^;]*);/g, (whole, name: string) => {
+    const code = /^#x([0-9a-fA-F]+)$/.exec(name)?.[1] ?? /^#([0-9]+)$/.exec(name)?.[1];
+    if (code !== undefined) return String.fromCodePoint(Number.parseInt(code, name.startsWith("#x") ? 16 : 10));
+    const named = XML_ENTITIES[name];
+    if (named === undefined) throw new ListingError(`the listing holds an unknown entity ${whole.slice(0, 16)}`);
+    return named;
+  });
+}
+
+const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+
+/** The reply, trimmed, when it is one ListBucketResult from start to end with nothing S3 never sends (comments, CDATA, a DOCTYPE); otherwise it throws. */
+function wholeListing(xml: string): string {
+  const body = xml.trim();
+  const root = body.slice(/^<\?xml[^>]*\?>/.exec(body)?.[0].length ?? 0).trimStart();
+  if (!/^<ListBucketResult[\s>]/.test(root) || !body.endsWith("</ListBucketResult>")) throw new ListingError("the reply is not a whole ListBucketResult");
+  if (/<!/.test(body)) throw new ListingError("the listing holds a comment, CDATA or a DOCTYPE");
+  return body;
+}
 
 /**
- * The keys of one ListObjectsV2 page and the token of the next, or undefined on the last page. A
- * reply that is not a listing, or a truncated one without a token, throws: an unreadable answer
- * must never pass for an empty bucket, which would send every image to be extracted and uploaded.
+ * The keys of one ListObjectsV2 page and the token of the next, or undefined on the last page. Only
+ * a whole listing passes: it starts and ends as a ListBucketResult, says exactly once whether it is
+ * truncated, has one Key per Contents, and as many as its KeyCount says when it gives one. Anything
+ * S3 never sends (comments, CDATA, a DOCTYPE) throws, as does a truncated page without a token: an
+ * unreadable answer must never pass for an empty or partial bucket, which would send images to be
+ * extracted and uploaded again.
  */
 export function parseListPage(xml: string): { keys: string[]; next: string | undefined } {
-  if (!xml.includes("<ListBucketResult")) throw new Error("the reply is not a ListBucketResult");
-  const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unescapeXml(m[1] ?? ""));
-  if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) return { keys, next: undefined };
-  const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1];
-  if (next === undefined) throw new Error("a truncated listing with no NextContinuationToken");
+  const body = wholeListing(xml);
+  const truncated = [...body.matchAll(/<IsTruncated>([^<]*)<\/IsTruncated>/g)].map((m) => m[1]);
+  if (truncated.length !== 1 || (truncated[0] !== "true" && truncated[0] !== "false")) throw new ListingError("the listing does not say once whether it is truncated");
+  const keys = [...body.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unescapeXml(m[1] ?? ""));
+  if (keys.length !== count(body, /<Contents>/g)) throw new ListingError("the listing has a Contents without its Key");
+  const keyCount = /<KeyCount>(\d+)<\/KeyCount>/.exec(body)?.[1];
+  if (keyCount !== undefined && Number(keyCount) !== keys.length) throw new ListingError(`the listing says ${keyCount} keys and holds ${keys.length}`);
+  if (truncated[0] === "false") return { keys, next: undefined };
+  const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(body)?.[1];
+  if (next === undefined) throw new ListingError("a truncated listing with no NextContinuationToken");
   return { keys, next: unescapeXml(next) };
+}
+
+/** What `r2-object.ts list` prints: one JSON line with the keys and their count, so a reader can tell a whole listing from one cut short. */
+export function listingOutput(keys: readonly string[]): string {
+  return `${JSON.stringify({ count: keys.length, keys })}\n`;
 }
 
 export function putCommand(request: PutRequest, bucket: string = PUBLIC_BUCKET): string[] {
@@ -134,7 +171,13 @@ export const realIo: Io = {
  * exception's message can carry the endpoint, which names the account.
  */
 export async function failure(response: Response): Promise<string> {
-  const code = /<Code>([A-Za-z0-9]{1,64})<\/Code>/.exec(await response.text())?.[1];
+  let body = "";
+  try {
+    body = await response.text();
+  } catch {
+    // A body that cannot be read says nothing more; its error may name the endpoint.
+  }
+  const code = /<Code>([A-Za-z0-9]{1,64})<\/Code>/.exec(body)?.[1];
   return code === undefined ? `${response.status}` : `${response.status} ${code}`;
 }
 
@@ -200,7 +243,8 @@ export async function listOnce(bucket: string, prefix: string, io: Io): Promise<
     try {
       page = parseListPage(await response.text());
     } catch (e) {
-      return { error: e instanceof Error ? e.message : "the listing could not be read" };
+      // Only the parser's own messages are logged; a failed body read goes the way of any thrown error.
+      return { error: e instanceof ListingError ? e.message : thrown(e) };
     }
     keys.push(...page.keys);
     if (page.next !== undefined && seen.has(page.next)) return { error: "the listing repeated its continuation token" };

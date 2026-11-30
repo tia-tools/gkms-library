@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { type Io, listOnce, parseListPage, s3ListRequest } from "./r2.ts";
+import { failure, type Io, listingOutput, listOnce, parseListPage, s3ListRequest } from "./r2.ts";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const S3_ENV = { R2_ACCESS_KEY_ID: "key-id", R2_SECRET_ACCESS_KEY: "secret", CLOUDFLARE_ACCOUNT_ID: ACCOUNT };
 const ACCESS = { host: `${ACCOUNT}.r2.cloudflarestorage.com`, keys: { accessKeyId: "key-id", secretAccessKey: "secret" } };
 
 const page = (keys: string[], next?: string): string =>
-  `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>gkms-library</Name>` +
+  `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>gkms-library</Name><KeyCount>${keys.length}</KeyCount>` +
   keys.map((k) => `<Contents><Key>${k}</Key><Size>1</Size></Contents>`).join("") +
   `<IsTruncated>${next === undefined ? "false" : "true"}</IsTruncated>${next === undefined ? "" : `<NextContinuationToken>${next}</NextContinuationToken>`}</ListBucketResult>`;
 
@@ -38,19 +38,37 @@ describe("s3ListRequest", () => {
     expect(first.url).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com/gkms-library?list-type=2&prefix=img%2F`);
     expect(first.headers["authorization"]).toStartWith("AWS4-HMAC-SHA256 Credential=key-id/20261201/auto/s3/aws4_request");
     const later = s3ListRequest(ACCESS, "gkms-library-masters", "", "tok+en/=", new Date("2026-12-01T00:00:00Z"));
-    expect(later.url).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com/gkms-library-masters?continuation-token=tok%2Ben%2F%3D&list-type=2&prefix=`);
+    expect(later.url).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com/gkms-library-masters?continuation-token=tok%2Ben%2F%3D&list-type=2`);
   });
 });
 
 describe("parseListPage", () => {
-  test("reads each key, decoding XML's entities, and the token of the next page", () => {
-    expect(parseListPage(page(["img/w48/a.webp", "img/w48/b&amp;c.webp"], "next-1"))).toEqual({ keys: ["img/w48/a.webp", "img/w48/b&c.webp"], next: "next-1" });
+  test("reads each key, decoding XML's named and numeric entities, and the token of the next page", () => {
+    expect(parseListPage(page(["img/w48/a.webp", "img/w48/b&amp;c.webp", "x&#60;y&#x3E;z"], "n&#43;1"))).toEqual({ keys: ["img/w48/a.webp", "img/w48/b&c.webp", "x<y>z"], next: "n+1" });
     expect(parseListPage(page([]))).toEqual({ keys: [], next: undefined });
+    expect(parseListPage(page(["a"]).replace(/<KeyCount>\d+<\/KeyCount>/, ""))).toEqual({ keys: ["a"], next: undefined });
   });
 
-  test("a reply that is not a listing, or a truncated one with no token, is an error, never an empty bucket", () => {
-    expect(() => parseListPage("<Error><Code>AccessDenied</Code></Error>")).toThrow("not a ListBucketResult");
-    expect(() => parseListPage(page(["a"]).replace("<IsTruncated>false", "<IsTruncated>true"))).toThrow("no NextContinuationToken");
+  test("a reply that is not a whole listing is an error, never an empty or partial bucket", () => {
+    const whole = page(["a", "b"]);
+    const broken: Record<string, string> = {
+      "an S3 error": "<Error><Code>AccessDenied</Code></Error>",
+      "a body cut short": whole.slice(0, whole.indexOf("<Contents>", whole.indexOf("<Contents>") + 1)),
+      "the marker only inside a comment": `<Error><!-- <ListBucketResult> --></Error>`,
+      "a comment": whole.replace("<Name>", "<!-- x --><Name>"),
+      "CDATA": whole.replace("<Key>a</Key>", "<Key><![CDATA[a]]></Key>"),
+      "a DOCTYPE": whole.replace("<ListBucketResult", "<!DOCTYPE x><ListBucketResult"),
+      "no IsTruncated": whole.replace("<IsTruncated>false</IsTruncated>", ""),
+      "two IsTruncated": whole.replace("<IsTruncated>false</IsTruncated>", "<IsTruncated>false</IsTruncated><IsTruncated>true</IsTruncated>"),
+      "an IsTruncated that is neither true nor false": whole.replace("<IsTruncated>false", "<IsTruncated>maybe"),
+      "no closing tag": whole.replace("</ListBucketResult>", ""),
+      "something before the root": `<Error><Code>X</Code></Error>${whole.replace(/^<\?xml[^>]*\?>/, "")}`,
+      "a Contents without its Key": whole.replace("<Key>b</Key>", "").replace("<KeyCount>2</KeyCount>", ""),
+      "a KeyCount that does not match": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount>3</KeyCount>"),
+      "an unknown entity": page(["a&nbsp;b"]),
+      "a truncated page with no token": whole.replace("<IsTruncated>false", "<IsTruncated>true"),
+    };
+    for (const [why, xml] of Object.entries(broken)) expect(() => parseListPage(xml), why).toThrow();
   });
 });
 
@@ -67,6 +85,13 @@ describe("listOnce", () => {
     expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "403 AccessDenied" });
   });
 
+  test("a 200 whose body cannot be read is a failure naming no detail of the error", async () => {
+    const unreadable = new Response(new ReadableStream({ start: (c) => c.error(new Error(`socket closed by ${ACCOUNT}.r2.cloudflarestorage.com`)) }));
+    const { io } = world(S3_ENV, [unreadable]);
+    const listed = await listOnce("gkms-library", "img/", io);
+    expect(listed).toEqual({ error: "request failed (Error)" });
+  });
+
   test("a token that comes back again is a failure, not an endless loop", async () => {
     const { io } = world(S3_ENV, [new Response(page(["a"], "same")), new Response(page(["b"], "same"))]);
     expect(await listOnce("gkms-library", "", io)).toEqual({ error: "the listing repeated its continuation token" });
@@ -76,5 +101,20 @@ describe("listOnce", () => {
     const { io, urls } = world({}, []);
     expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "listing a bucket needs the S3 key pair (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID); Wrangler cannot list" });
     expect(urls).toEqual([]);
+  });
+});
+
+describe("failure", () => {
+  test("an error body that cannot be read gives the status only", async () => {
+    const unreadable = new Response(new ReadableStream({ start: (c) => c.error(new Error("endpoint detail")) }), { status: 500 });
+    expect(await failure(unreadable)).toBe("500");
+  });
+});
+
+describe("listingOutput", () => {
+  test("is one JSON line holding the keys and their count, so a reader can tell a whole listing from a cut one", () => {
+    const out = listingOutput(["img/a.webp", "line\nbreak"]);
+    expect(out.endsWith("\n")).toBe(true);
+    expect(JSON.parse(out)).toEqual({ count: 2, keys: ["img/a.webp", "line\nbreak"] });
   });
 });

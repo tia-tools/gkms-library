@@ -1,9 +1,10 @@
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from r2 import R2_OBJECT, RETRY_WAITS, get, list_keys, put
+from r2 import R2_OBJECT, RETRY_WAITS, ListingUnreadable, get, list_keys, put
 
 
 class Command:
@@ -64,7 +65,8 @@ def test_the_command_is_the_data_sides_one_way_into_a_bucket():
 
 
 class Lister:
-    """Answers each listing with the next of `outcomes`: an exit code, or the keys printed on success."""
+    """Answers each listing with the next of `outcomes`: an exit code, the keys printed on success as
+    `r2-object.ts list` prints them, or a raw string printed as it is."""
 
     def __init__(self, *outcomes):
         self.outcomes = list(outcomes)
@@ -76,14 +78,16 @@ class Lister:
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, int):
             raise subprocess.CalledProcessError(outcome, command)
-        return subprocess.CompletedProcess(command, 0, stdout="".join(f"{k}\n" for k in outcome))
+        stdout = outcome if isinstance(outcome, str) else json.dumps({"count": len(outcome), "keys": outcome}) + "\n"
+        return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
 
-def test_list_keys_is_one_listing_of_the_prefix_read_line_by_line():
+def test_list_keys_is_one_listing_of_the_prefix_read_from_its_json():
     lister, slept = Lister(["img/w48/a.webp", "img/w48/b.webp"]), []
     assert list_keys("gkms-library", "img/", run=lister, sleep=slept.append) == {"img/w48/a.webp", "img/w48/b.webp"}
     assert lister.commands == [["bun", str(R2_OBJECT), "list", "gkms-library", "img/"]]
     assert list_keys("gkms-library-masters", run=Lister([]), sleep=slept.append) == set()
+    assert list_keys("b", run=Lister(["line\nbreak", "a"]), sleep=slept.append) == {"line\nbreak", "a"}
     assert slept == []
 
 
@@ -104,3 +108,15 @@ def test_a_machine_that_cannot_list_or_bad_usage_is_raised_at_once():
         with pytest.raises(subprocess.CalledProcessError):
             list_keys("gkms-library", "img/", run=lister, sleep=slept.append)
         assert (len(lister.commands), slept) == (1, [])
+
+
+
+def test_an_output_that_is_not_a_whole_listing_is_tried_again_then_raised_never_read_as_keys():
+    whole = json.dumps({"count": 2, "keys": ["a", "b"]})
+    for unreadable in (whole[: len(whole) // 2], json.dumps({"count": 3, "keys": ["a", "b"]}), json.dumps({"count": 1, "keys": [1]}), json.dumps(["a"]), ""):
+        lister, slept = Lister(unreadable, unreadable, unreadable), []
+        with pytest.raises(ListingUnreadable):
+            list_keys("gkms-library", "img/", run=lister, sleep=slept.append)
+        assert (len(lister.commands), slept) == (3, list(RETRY_WAITS))
+    lister, slept = Lister(whole[:10], ["a"]), []
+    assert list_keys("gkms-library", "img/", run=lister, sleep=slept.append) == {"a"}

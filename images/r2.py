@@ -9,6 +9,7 @@ which made them race (#23)."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -61,6 +62,23 @@ def get(bucket: str, key: str, path: Path, run: Callable[..., object] = subproce
     run(["bun", str(R2_OBJECT), "get", bucket, key, str(path)], check=True)
 
 
+class ListingUnreadable(ValueError):
+    """`r2-object.ts list` exited 0 but did not print a whole listing: never read as keys."""
+
+
+def read_listing(stdout: str) -> set[str]:
+    """The keys of a listing as `r2-object.ts list` prints it, `{"count": N, "keys": [...]}`, when the
+    count matches; anything else, such as an output cut short, raises ListingUnreadable."""
+    try:
+        listing = json.loads(stdout)
+    except json.JSONDecodeError as e:
+        raise ListingUnreadable(f"the listing is not whole JSON ({len(stdout)} characters)") from e
+    keys = listing.get("keys") if isinstance(listing, dict) else None
+    if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or listing.get("count") != len(keys):
+        raise ListingUnreadable("the listing's keys do not match its count")
+    return set(keys)
+
+
 def list_keys(
     bucket: str,
     prefix: str = "",
@@ -69,19 +87,20 @@ def list_keys(
     waits: Sequence[float] = RETRY_WAITS,
 ) -> set[str]:
     """Every key under `prefix` in `bucket` (`src/r2-object.ts list`), through R2's S3 API, which
-    needs the key pair. A failed listing is tried again after each of `waits`, then the last failure
-    is raised; one that no retry would change is raised at once."""
+    needs the key pair. A failed or unreadable listing is tried again after each of `waits`, then the
+    last failure is raised; one that no retry would change is raised at once."""
     command = ["bun", str(R2_OBJECT), "list", bucket, prefix]
 
     def once() -> set[str]:
-        return set(run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines())
+        return read_listing(run(command, check=True, stdout=subprocess.PIPE, text=True).stdout)
 
     for wait in waits:
         try:
             return once()
-        except subprocess.CalledProcessError as e:
-            if e.returncode in NOT_RETRIED:
+        except (subprocess.CalledProcessError, ListingUnreadable) as e:
+            if isinstance(e, subprocess.CalledProcessError) and e.returncode in NOT_RETRIED:
                 raise
-            print(f"list {bucket}/{prefix} failed (exit {e.returncode}); trying again in {wait:g} s", file=sys.stderr)
+            why = f"exit {e.returncode}" if isinstance(e, subprocess.CalledProcessError) else str(e)
+            print(f"list {bucket}/{prefix} failed ({why}); trying again in {wait:g} s", file=sys.stderr)
             sleep(wait)
     return once()

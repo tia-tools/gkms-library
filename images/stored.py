@@ -17,6 +17,7 @@ from __future__ import annotations
 import subprocess
 from typing import Callable, Iterable
 
+from r2 import ListingUnreadable
 from r2 import list_keys as r2_list_keys
 from renditions import public_key
 from uploads import MASTERS_BUCKET, PUBLIC_BUCKET
@@ -36,3 +37,5 @@ def stored_files(file_names: Iterable[str], list_keys: Callable[..., set[str]] =
         return stored_of(file_names, list_keys(PUBLIC_BUCKET, PUBLIC_PREFIX), list_keys(MASTERS_BUCKET, ""))
     except subprocess.CalledProcessError as e:
         raise SystemExit(f"could not list the buckets ({' '.join(map(str, e.cmd[2:]))}: exit {e.returncode}); the reason is printed above") from None
+    except ListingUnreadable as e:
+        raise SystemExit(f"could not list the buckets: {e}") from None

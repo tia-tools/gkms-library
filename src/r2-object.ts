@@ -3,14 +3,14 @@
  *
  *     bun src/r2-object.ts put <bucket> <key> <file> <content type> <cache control>
  *     bun src/r2-object.ts get <bucket> <key> <file>
- *     bun src/r2-object.ts list <bucket> [<prefix>]      # every key under the prefix, one per line on stdout
+ *     bun src/r2-object.ts list <bucket> [<prefix>]      # every key under the prefix: {"count": N, "keys": [...]} on stdout
  *
  * Exits 0 when it worked, 1 with the reason on stderr when it did not, 2 on bad usage, and 3 when
  * this machine cannot list at all (no key pair, or half of one), which no retry would change. The
  * way in, S3 key pair or Wrangler login, is `r2.ts`'s; a listing needs the key pair.
  */
 
-import { getOnce, listOnce, putOnce, realIo, s3AccessFrom } from "./r2.ts";
+import { getOnce, listingOutput, listOnce, putOnce, realIo, s3AccessFrom } from "./r2.ts";
 
 const USAGE = "usage: bun src/r2-object.ts put <bucket> <key> <file> <content type> <cache control> | get <bucket> <key> <file> | list <bucket> [<prefix>]";
 
@@ -40,7 +40,7 @@ export function parse(args: readonly string[]): Command | undefined {
   return args[0] === "list" ? parseList(args) : parseObject(args);
 }
 
-/** Prints every key under the prefix, one per line; exit 3 when this machine cannot list at all. */
+/** Prints every key under the prefix (`listingOutput`); exit 3 when this machine cannot list at all. */
 async function list(bucket: string, prefix: string): Promise<number> {
   let unable: string | undefined;
   try {
@@ -57,7 +57,9 @@ async function list(bucket: string, prefix: string): Promise<number> {
     console.error(`list ${bucket}/${prefix} failed: ${listed.error}`);
     return 1;
   }
-  process.stdout.write(listed.keys.map((key) => `${key}\n`).join(""));
+  // Exit only once the whole listing is written: a pipe takes about 64 KB at a time, and exiting
+  // right after an unawaited write cut a 330 KB output to between 82 KB and 139 KB.
+  await new Promise<void>((resolve, reject) => process.stdout.write(listingOutput(listed.keys), (e) => (e ? reject(e) : resolve())));
   return 0;
 }
 

@@ -2,6 +2,7 @@ import subprocess
 
 import pytest
 
+from r2 import ListingUnreadable
 from stored import stored_files, stored_of
 
 ICON = "img_general_pitem_2-004.webp"
@@ -38,4 +39,12 @@ def test_a_listing_that_fails_stops_the_run_instead_of_reading_as_nothing_stored
         raise subprocess.CalledProcessError(1, ["bun", "src/r2-object.ts", "list", bucket, prefix])
 
     with pytest.raises(SystemExit, match="could not list the buckets"):
+        stored_files([ICON], list_keys)
+
+
+def test_an_unreadable_listing_stops_the_run_too():
+    def list_keys(bucket, prefix=""):
+        raise ListingUnreadable("the listing is not whole JSON (10 characters)")
+
+    with pytest.raises(SystemExit, match="not whole JSON"):
         stored_files([ICON], list_keys)

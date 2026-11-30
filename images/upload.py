@@ -4,12 +4,12 @@ master to the private bucket, then its public copy to the public one.
 
     uv run upload.py --site ../out/site --dry-run      # what is missing; uploads nothing
     uv run upload.py --site ../out/site                # upload the missing ones
-    uv run upload.py --site ../out/site --assume-empty # skip the questions: treat every image as missing
+    uv run upload.py --site ../out/site --assume-empty # skip the listing: treat every image as missing
 
-"Missing" is asked of the public address (stored.py), so planning needs no credentials. The master
-goes first, so a public copy that is served implies a stored master. The upload itself goes through
-r2.py: R2's S3-compatible API with the key pair in R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in an
-unattended run, or else Wrangler with this machine's login. An image that is missing and not on disk stops the run before anything is uploaded,
+"Missing" comes from a listing of both buckets (stored.py), which needs the key pair in
+R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY: a file is missing unless both its master and its public
+copy are listed. The master goes first. The upload itself goes through r2.py: R2's S3-compatible
+API with that key pair, or else Wrangler with this machine's login. An image that is missing and not on disk stops the run before anything is uploaded,
 unless extract.py, run on the same data and over all of it, recorded that the game does not offer it
 (docs/plans/EXECPLAN_LIBRARY_ALONE.md, L23). The summary's `upload_complete` says whether every image
 the data names and the game offers is now stored; a run cut short by --limit says false.
@@ -26,7 +26,7 @@ from pathlib import Path
 from local_files import complete_on_disk, path_of, read_summary, update_summary
 from r2 import put
 from site_data import read_site_data, reader_for
-from stored import DEFAULT_BASE_URL, ask_all, served_by
+from stored import stored_files
 from uploads import not_offered_by, plan_uploads, unexplained_absences, upload_order
 from wanted import wanted_file_names
 
@@ -44,19 +44,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--site", default=str(HERE.parent / "out" / "site"), help="where the data is read from: a directory mirroring the public bucket, or the public address")
     ap.add_argument("--out", type=Path, default=HERE.parent / "out", help="extract.py's working directory, holding masters/ and site/img/")
-    ap.add_argument("--base-url", default=DEFAULT_BASE_URL, help="the public address asked what it already serves")
     ap.add_argument("--dry-run", action="store_true", help="plan only; upload nothing")
-    ap.add_argument("--assume-empty", action="store_true", help="do not ask the address: treat every image as missing")
+    ap.add_argument("--assume-empty", action="store_true", help="do not list the buckets: treat every image as missing")
     ap.add_argument("--limit", type=int, help="upload at most this many images")
     ap.add_argument("--jobs", type=int, default=8, help="how many images to upload at a time")
     args = ap.parse_args()
 
     wanted = wanted_file_names(read_site_data(reader_for(args.site)))
-    stored = set() if args.assume_empty else ask_all(wanted, served_by(args.base_url, str(int(time.time()))))
+    stored = set() if args.assume_empty else stored_files(wanted)
     plan = plan_uploads(wanted, stored, complete_on_disk(args.out, wanted))
     not_offered = not_offered_by(read_summary(args.out), wanted)
     unexplained = unexplained_absences(plan.absent, not_offered)
-    print(f"the data names {len(wanted)} image(s): {len(wanted) - len(plan.to_upload) - len(plan.absent)} already served, {len(plan.to_upload)} to upload, {len(plan.absent)} not on disk ({len(plan.absent) - len(unexplained)} of them not offered by the game)")
+    print(f"the data names {len(wanted)} image(s): {len(wanted) - len(plan.to_upload) - len(plan.absent)} already stored, {len(plan.to_upload)} to upload, {len(plan.absent)} not on disk ({len(plan.absent) - len(unexplained)} of them not offered by the game)")
     if unexplained:
         sys.exit(f"{len(unexplained)} image(s) to upload are not on disk, run extract.py first: {', '.join(unexplained[:5])}")
 

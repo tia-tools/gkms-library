@@ -44,9 +44,9 @@ class Put:
 
 
 def upload_order(file_name: str) -> list[Put]:
-    """The puts for one file, in order: its master to the private bucket, then its public copy.
-    "Stored" is asked of the public copy, so one that is served always implies a stored master,
-    even when a run dies between the two (docs/plans/EXECPLAN_LIBRARY_ALONE.md, L21, L22)."""
+    """The puts for one file, in order: its master to the private bucket, then its public copy, so a
+    public copy that is served always has a stored master, even when a run dies between the two
+    (docs/plans/EXECPLAN_LIBRARY_ALONE.md, L22). "Stored" lists both buckets (stored.py, L39)."""
     return [Put(MASTERS_BUCKET, file_name, REVALIDATE), Put(PUBLIC_BUCKET, public_key(file_name), IMMUTABLE)]
 
 

@@ -38,7 +38,7 @@ All read the data from `--site`, by default `out/site/` at the repository root, 
     uv run upload.py --dry-run        # what would be uploaded
     uv run upload.py                  # upload it: each master, then its public copy
 
-`extract.py` asks the public address which images it already serves, one `HEAD` per file with a query string of its own, because the address's cache remembers a "not found" for three minutes after an upload. It then downloads and decodes the rest. An image the game does not offer yet is printed as `not offered`, recorded in the summary, and stops nothing. An image the game offers that fails to download or decode is printed as `FAILED` and makes the command exit 1.
+`extract.py` asks the public address which images it already serves, one `HEAD` per file with a query string of its own, because the address's cache remembers a "not found" for three minutes after an upload. A question the address leaves unanswered (a 429, a 5xx, a timeout, a dropped connection) is asked again after 5 and then 20 seconds before it stops the run; `upload.py` asks the same way (`stored.py`). `extract.py` then downloads and decodes the rest. An image the game does not offer yet is printed as `not offered`, recorded in the summary, and stops nothing. An image the game offers that fails to download or decode is printed as `FAILED` and makes the command exit 1.
 
 `upload.py` uploads what the address lacks and the disk holds. The master goes first, so a public copy that is served always has a stored master. It stops before uploading anything if an image is missing on disk for any reason other than the game not offering it.
 

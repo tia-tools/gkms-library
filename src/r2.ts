@@ -1,6 +1,6 @@
 /**
- * Writes one object to an R2 bucket, or reads one: the only module that touches a bucket.
- * `images/r2.py` reaches it through `src/r2-object.ts`.
+ * Writes one object to an R2 bucket, reads one, or lists a bucket's keys: the only module that
+ * touches a bucket. `images/r2.py` reaches it through `src/r2-object.ts`.
  *
  * Two ways in, chosen by the environment (`s3AccessFrom`):
  * - With `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CLOUDFLARE_ACCOUNT_ID` set (the unattended
@@ -9,12 +9,13 @@
  *   Wrangler uses, refuses such a token (403, code 10000), and only the S3 API accepts it (per
  *   docs/plans/EXECPLAN_LIBRARY_ALONE.md, L37 and L38).
  * - Otherwise (a person's machine), `bunx wrangler r2 object put|get` with that person's Wrangler login.
+ *   Wrangler cannot list a bucket, so a listing needs the key pair (#40).
  *
  * R2 sometimes fails one put with a transient error (about 1 in 40 during the first image upload),
  * so `put` tries a failed attempt again after each wait, then throws the last failure.
  */
 
-import { encodePath, sha256Hex, sign, type SigningKeys } from "./sigv4.ts";
+import { canonicalQuery, encodePath, sha256Hex, sign, type SigningKeys } from "./sigv4.ts";
 
 export const PUBLIC_BUCKET = "gkms-library";
 export const RETRY_WAITS_MS: readonly number[] = [5_000, 20_000];
@@ -70,6 +71,31 @@ export function s3GetRequest(access: S3Access, bucket: string, key: string, now:
   const path = encodePath(`/${bucket}/${key}`);
   const headers = sign({ method: "GET", host: access.host, path, headers: {}, payloadSha256: sha256Hex("") }, access.keys, R2_REGION, now);
   return { url: `https://${access.host}${path}`, method: "GET", headers };
+}
+
+/** One page of a ListObjectsV2 of the keys under `prefix`; `token` is the previous page's NextContinuationToken. */
+export function s3ListRequest(access: S3Access, bucket: string, prefix: string, token: string | undefined, now: Date): HttpRequest {
+  const path = encodePath(`/${bucket}`);
+  const query = canonicalQuery({ "list-type": "2", prefix, ...(token === undefined ? {} : { "continuation-token": token }) });
+  const headers = sign({ method: "GET", host: access.host, path, query, headers: {}, payloadSha256: sha256Hex("") }, access.keys, R2_REGION, now);
+  return { url: `https://${access.host}${path}?${query}`, method: "GET", headers };
+}
+
+const XML_ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const unescapeXml = (text: string): string => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name] ?? "");
+
+/**
+ * The keys of one ListObjectsV2 page and the token of the next, or undefined on the last page. A
+ * reply that is not a listing, or a truncated one without a token, throws: an unreadable answer
+ * must never pass for an empty bucket, which would send every image to be extracted and uploaded.
+ */
+export function parseListPage(xml: string): { keys: string[]; next: string | undefined } {
+  if (!xml.includes("<ListBucketResult")) throw new Error("the reply is not a ListBucketResult");
+  const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unescapeXml(m[1] ?? ""));
+  if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) return { keys, next: undefined };
+  const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1];
+  if (next === undefined) throw new Error("a truncated listing with no NextContinuationToken");
+  return { keys, next: unescapeXml(next) };
 }
 
 export function putCommand(request: PutRequest, bucket: string = PUBLIC_BUCKET): string[] {
@@ -149,6 +175,39 @@ export async function getOnce(bucket: string, key: string, file: string, io: Io)
   } catch (e) {
     return thrown(e);
   }
+}
+
+/**
+ * Every key under `prefix`, page by page, or what failed. One attempt: the caller keeps its own
+ * retries, as for a put. Without the key pair it fails at once, since Wrangler cannot list.
+ */
+export async function listOnce(bucket: string, prefix: string, io: Io): Promise<{ keys: string[] } | { error: string }> {
+  const access = s3AccessFrom(io.env);
+  if (access === undefined) return { error: "listing a bucket needs the S3 key pair (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID); Wrangler cannot list" };
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  let token: string | undefined;
+  do {
+    const http = s3ListRequest(access, bucket, prefix, token, io.now());
+    let response: Response;
+    try {
+      response = await io.fetch(http.url, { method: http.method, headers: http.headers });
+    } catch (e) {
+      return { error: thrown(e) };
+    }
+    if (!response.ok) return { error: await failure(response) };
+    let page: { keys: string[]; next: string | undefined };
+    try {
+      page = parseListPage(await response.text());
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "the listing could not be read" };
+    }
+    keys.push(...page.keys);
+    if (page.next !== undefined && seen.has(page.next)) return { error: "the listing repeated its continuation token" };
+    if (page.next !== undefined) seen.add(page.next);
+    token = page.next;
+  } while (token !== undefined);
+  return { keys };
 }
 
 const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

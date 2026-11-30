@@ -21,6 +21,8 @@ export interface UnsignedRequest {
   host: string;
   /** Already encoded, as it goes on the wire: see `encodePath`. */
   path: string;
+  /** The query string, already canonical: see `canonicalQuery`. Absent for none. */
+  query?: string;
   /** Lower-case names. `host`, `x-amz-date` and `x-amz-content-sha256` are added. */
   headers: Record<string, string>;
   payloadSha256: string;
@@ -32,12 +34,19 @@ const hmac = (key: string | Buffer, data: string): Buffer => createHmac("sha256"
 /** `20130524T000000Z`: the basic ISO 8601 form SigV4 signs. */
 export const amzDate = (now: Date): string => now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
+/** Everything but unreserved characters encoded, as SigV4 wants, including what encodeURIComponent leaves. */
+const encodeStrict = (text: string): string => encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
 /** Each path segment encoded as SigV4 wants for S3: everything but unreserved characters, and `/` kept between segments. */
-export const encodePath = (path: string): string =>
-  path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
-    .join("/");
+export const encodePath = (path: string): string => path.split("/").map(encodeStrict).join("/");
+
+/** A query string as SigV4 signs it, and as it must then go on the wire: sorted by name, each name and value encoded, `/` included. */
+export const canonicalQuery = (params: Record<string, string>): string =>
+  Object.entries(params)
+    .map(([name, value]) => [encodeStrict(name), encodeStrict(value)] as const)
+    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => `${name}=${value}`)
+    .join("&");
 
 /** The request's headers, with `authorization` and the three it signs added. */
 export function sign(request: UnsignedRequest, keys: SigningKeys, region: string, now: Date, service = "s3"): Record<string, string> {
@@ -49,7 +58,7 @@ export function sign(request: UnsignedRequest, keys: SigningKeys, region: string
     .toSorted();
   const value = (name: string): string => (headers[name] ?? "").trim().replace(/\s+/g, " ");
   const signedHeaders = names.join(";");
-  const canonical = [request.method, request.path, "", names.map((name) => `${name}:${value(name)}\n`).join(""), signedHeaders, request.payloadSha256].join("\n");
+  const canonical = [request.method, request.path, request.query ?? "", names.map((name) => `${name}:${value(name)}\n`).join(""), signedHeaders, request.payloadSha256].join("\n");
   const scope = `${day}/${region}/${service}/aws4_request`;
   const toSign = ["AWS4-HMAC-SHA256", stamp, scope, sha256Hex(canonical)].join("\n");
   const key = hmac(hmac(hmac(hmac(`AWS4${keys.secretAccessKey}`, day), region), service), "aws4_request");

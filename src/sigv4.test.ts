@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { amzDate, encodePath, sha256Hex, sign } from "./sigv4.ts";
+import { amzDate, canonicalQuery, encodePath, sha256Hex, sign } from "./sigv4.ts";
 
 // AWS's published examples of SigV4 for S3, "Signature Calculations for the Authorization Header:
 // Transferring Payload in a Single Chunk": its keys, bucket, time and expected signatures.
@@ -29,6 +29,20 @@ describe("sign", () => {
     expect(headers["authorization"]).toBe(
       "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class, Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd",
     );
+  });
+
+  test("AWS's GET Bucket (List Objects) example: a query string, signed in canonical order", () => {
+    const headers = sign({ method: "GET", host: HOST, path: "/", query: canonicalQuery({ prefix: "J", "max-keys": "2" }), headers: {}, payloadSha256: EMPTY }, KEYS, "us-east-1", MAY_24_2013);
+    expect(headers["authorization"]).toBe(
+      "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7",
+    );
+  });
+});
+
+describe("canonicalQuery", () => {
+  test("sorts by name and encodes names and values as SigV4 wants, the slash included", () => {
+    expect(canonicalQuery({ prefix: "img/", "list-type": "2", "continuation-token": "a+b/c=" })).toBe("continuation-token=a%2Bb%2Fc%3D&list-type=2&prefix=img%2F");
+    expect(canonicalQuery({})).toBe("");
   });
 });
 

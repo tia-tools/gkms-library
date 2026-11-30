@@ -26,21 +26,21 @@ Only images the data names are fetched or uploaded. The game's manifest also lis
 
 `fetch-vendor.sh` unpacks GkmasObjectManager (`AllenHeartcore/GkmasObjectManager`, GPL-3.0) into `vendor/`, at the commit in `GkmasObjectManager.sha`. It is not a Python package, so its requirements are listed in `pyproject.toml`. It is used only to fetch and decrypt the game's manifest and to download bundles; it runs on your machine or the runner and is never committed or distributed. To move to a newer commit, change the `.sha` file and run the script again.
 
-Uploading goes through one command of the data side, `bun src/r2-object.ts` (from `r2.py`; the code is `src/r2.ts`). On a person's machine it runs Wrangler through `bunx`, with a login for the Cloudflare account that holds `tia.run` (`bunx wrangler login`). In an unattended run it calls R2's S3-compatible API itself, with the key pair in `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` and the account id in `CLOUDFLARE_ACCOUNT_ID`. That pair belongs to a token that may write only the library's two buckets, and Wrangler cannot upload with such a token.
+Every bucket access goes through one command of the data side, `bun src/r2-object.ts` (from `r2.py`; the code is `src/r2.ts`). With the key pair in `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` and the account id in `CLOUDFLARE_ACCOUNT_ID`, it calls R2's S3-compatible API itself. That pair belongs to a token that may use only the library's two buckets, and Wrangler cannot upload with such a token. Without the pair it runs Wrangler through `bunx`, with a login for the Cloudflare account that holds `tia.run` (`bunx wrangler login`), but Wrangler cannot list a bucket. Since `extract.py` and `upload.py` list both buckets to learn what is stored, they need the key pair, on a person's machine too, unless `--all` or `--assume-empty` skips the listing.
 
 ## The commands
 
 All read the data from `--site`, by default `out/site/` at the repository root, which `bun run generate` writes. Working files go under `out/`, which is not committed: `out/raw/` (downloaded bundles), `out/masters/`, `out/site/img/`, and `out/images-summary.json`.
 
-    uv run extract.py                 # what the data names and the address does not serve yet
-    uv run extract.py --all           # everything the data names, without asking the address
+    uv run extract.py                 # what the data names and the buckets do not hold yet
+    uv run extract.py --all           # everything the data names, without listing the buckets
     uv run extract.py --only 'img_sd_' --force
     uv run upload.py --dry-run        # what would be uploaded
     uv run upload.py                  # upload it: each master, then its public copy
 
-`extract.py` asks the public address which images it already serves, one `HEAD` per file with a query string of its own, because the address's cache remembers a "not found" for three minutes after an upload. A question the address leaves unanswered (a 429, a 5xx, a timeout, a dropped connection) is asked again after 5 and then 20 seconds before it stops the run; `upload.py` asks the same way (`stored.py`). `extract.py` then downloads and decodes the rest. An image the game does not offer yet is printed as `not offered`, recorded in the summary, and stops nothing. An image the game offers that fails to download or decode is printed as `FAILED` and makes the command exit 1.
+`extract.py` lists both buckets to learn which images are already stored (`stored.py`): the public one under `img/`, and every master, about eight requests in all. An image counts as stored only when both its master and its public copy are listed. A listing reads the bucket itself, so the public address's cache, which remembers a "not found" for three minutes after an upload, does not matter. A failed listing is tried again after 5 and then 20 seconds, then stops the command; it is never read as "nothing stored". `extract.py` then downloads and decodes the rest. An image the game does not offer yet is printed as `not offered`, recorded in the summary, and stops nothing. An image the game offers that fails to download or decode is printed as `FAILED` and makes the command exit 1.
 
-`upload.py` uploads what the address lacks and the disk holds. The master goes first, so a public copy that is served always has a stored master. It stops before uploading anything if an image is missing on disk for any reason other than the game not offering it.
+`upload.py` lists the buckets the same way and uploads what they lack and the disk holds. The master goes first, so a public copy that is served always has a stored master. It stops before uploading anything if an image is missing on disk for any reason other than the game not offering it.
 
 `out/images-summary.json` is what the two commands tell the daily run. `extract.py` starts it anew every time. It vouches for the whole of the data (`extraction_complete`) only when the run looked at all of it, without `--only` or `--limit`, and nothing failed; `upload.py` takes its `not_offered` list as an excuse only then, and only if the data is still the same. `upload_complete` says that every image the data names and the game offers is stored; a run cut short by `--limit` says false.
 

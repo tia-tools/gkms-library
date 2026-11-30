@@ -54,10 +54,10 @@ Bun 1.4.3 for the data, Python with uv for the images.
 
     cd images && uv sync && ./fetch-vendor.sh
     uv run pytest
-    uv run extract.py                   # the images the data names and the address does not serve yet
+    uv run extract.py                   # the images the data names and the buckets do not hold yet
     uv run upload.py --dry-run          # what would be uploaded
 
-`images/README.md` explains the image side. Uploading and publishing need a Wrangler login for the Cloudflare account that holds `tia.run`. The unattended run uses an S3 key pair instead (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), with which `src/r2.ts` calls R2's S3-compatible API itself.
+`images/README.md` explains the image side. Uploading and publishing work with a Wrangler login for the Cloudflare account that holds `tia.run`, or with the S3 key pair the unattended run uses (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, with the account id in `CLOUDFLARE_ACCOUNT_ID`), with which `src/r2.ts` calls R2's S3-compatible API itself. `extract.py` and `upload.py` list both buckets to learn what is stored, and Wrangler cannot list, so they need the key pair, as does `bun run daily --dry-run`.
 
     bun run publish --dry-run           # what a publication would upload
     bun run daily --dry-run             # the whole unattended run, uploading nothing

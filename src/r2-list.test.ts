@@ -66,9 +66,20 @@ describe("parseListPage", () => {
       "a Contents without its Key": whole.replace("<Key>b</Key>", "").replace("<KeyCount>2</KeyCount>", ""),
       "a KeyCount that does not match": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount>3</KeyCount>"),
       "an unknown entity": page(["a&nbsp;b"]),
+      "an entity named after an object property": page(["a&constructor;b"]),
+      "a bare ampersand": page(["a&b"]),
+      "an unclosed Contents": whole.replace("<Size>1</Size></Contents><Contents>", "<Size>1</Size><Contents>"),
+      "two keys in one Contents and none in the next": whole.replace("<Key>b</Key>", "").replace("<Key>a</Key>", "<Key>a</Key><Key>b</Key>"),
+      "a KeyCount that is not a whole number": whole.replace("<KeyCount>2</KeyCount>", "<KeyCount>2.0</KeyCount>"),
+      "a Contents left open at the end": whole.replace("<IsTruncated>", "<Contents><IsTruncated>"),
+      "a Key outside any Contents": whole.replace("<Name>", "<Key>stray</Key><Name>").replace("<KeyCount>2</KeyCount>", ""),
       "a truncated page with no token": whole.replace("<IsTruncated>false", "<IsTruncated>true"),
     };
     for (const [why, xml] of Object.entries(broken)) expect(() => parseListPage(xml), why).toThrow();
+  });
+
+  test("what an unreadable listing logs is the library's own wording, never text from the reply", () => {
+    expect(() => parseListPage(page(["secret&zz;"]))).toThrow(/^the listing holds a character reference it cannot read$/);
   });
 });
 
@@ -83,6 +94,11 @@ describe("listOnce", () => {
   test("a refused page is the failure, with the status and R2's code only", async () => {
     const { io } = world(S3_ENV, [new Response(page(["img/a.webp"], "t1")), new Response("<Error><Code>AccessDenied</Code><Message>key-id</Message></Error>", { status: 403 })]);
     expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "403 AccessDenied" });
+  });
+
+  test("a page answered with any status but 200, a 206 included, is a failure", async () => {
+    const { io } = world(S3_ENV, [new Response(page([]), { status: 206, headers: { "content-range": "bytes 0-10/100" } })]);
+    expect(await listOnce("gkms-library", "img/", io)).toEqual({ error: "206" });
   });
 
   test("a 200 whose body cannot be read is a failure naming no detail of the error", async () => {

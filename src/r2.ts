@@ -84,20 +84,50 @@ export function s3ListRequest(access: S3Access, bucket: string, prefix: string, 
 /** A listing that cannot be read: its message is the library's own, safe to log. */
 export class ListingError extends Error {}
 
-const XML_ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+/** The one message for any reference that cannot be read: the reply's own text is never logged. */
+const UNREADABLE_REFERENCE = "the listing holds a character reference it cannot read";
 
-/** XML text with its five named entities and its numeric references decoded; any other entity throws. */
+/** The code point a numeric reference (`#60`, `#x3C`) names, or undefined when it is not one. */
+function codePointOf(name: string): number | undefined {
+  const hex = /^#x([0-9a-fA-F]{1,6})$/.exec(name)?.[1];
+  const decimal = /^#([0-9]{1,7})$/.exec(name)?.[1];
+  const code = hex !== undefined ? Number.parseInt(hex, 16) : decimal !== undefined ? Number.parseInt(decimal, 10) : undefined;
+  return code !== undefined && code <= 0x10ffff ? code : undefined;
+}
+
+/** XML text with its five named entities and its numeric references decoded. Every `&` must begin one of those; anything else throws. */
 function unescapeXml(text: string): string {
-  return text.replace(/&([^;]*);/g, (whole, name: string) => {
-    const code = /^#x([0-9a-fA-F]+)$/.exec(name)?.[1] ?? /^#([0-9]+)$/.exec(name)?.[1];
-    if (code !== undefined) return String.fromCodePoint(Number.parseInt(code, name.startsWith("#x") ? 16 : 10));
-    const named = XML_ENTITIES[name];
-    if (named === undefined) throw new ListingError(`the listing holds an unknown entity ${whole.slice(0, 16)}`);
+  return text.replace(/&([^;&]*);|&/g, (_whole, name: string | undefined) => {
+    const code = name === undefined ? undefined : codePointOf(name);
+    if (code !== undefined) return String.fromCodePoint(code);
+    const named = name === undefined ? undefined : XML_ENTITIES.get(name);
+    if (named === undefined) throw new ListingError(UNREADABLE_REFERENCE);
     return named;
   });
 }
 
 const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+
+/** The key of each Contents, read block by block: every Contents closed, exactly one Key in each, and no Key outside them. */
+function keysOf(body: string): string[] {
+  const opened = count(body, /<Contents>/g);
+  const blocks = [...body.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => m[1] ?? "");
+  if (blocks.length !== opened || count(body, /<\/Contents>/g) !== opened) throw new ListingError("the listing has a Contents that is not closed");
+  const keys = blocks.map((block) => {
+    const inner = [...block.matchAll(/<Key>([^<]*)<\/Key>/g)];
+    if (inner.length !== 1) throw new ListingError("the listing has a Contents without exactly one Key");
+    return unescapeXml(inner[0]?.[1] ?? "");
+  });
+  if (count(body, /<Key>/g) !== keys.length) throw new ListingError("the listing has a Key outside its Contents");
+  return keys;
+}
 
 /** The reply, trimmed, when it is one ListBucketResult from start to end with nothing S3 never sends (comments, CDATA, a DOCTYPE); otherwise it throws. */
 function wholeListing(xml: string): string {
@@ -111,7 +141,8 @@ function wholeListing(xml: string): string {
 /**
  * The keys of one ListObjectsV2 page and the token of the next, or undefined on the last page. Only
  * a whole listing passes: it starts and ends as a ListBucketResult, says exactly once whether it is
- * truncated, has one Key per Contents, and as many as its KeyCount says when it gives one. Anything
+ * truncated, has exactly one Key in each closed Contents, and as many as its KeyCount says when it
+ * gives one. Anything
  * S3 never sends (comments, CDATA, a DOCTYPE) throws, as does a truncated page without a token: an
  * unreadable answer must never pass for an empty or partial bucket, which would send images to be
  * extracted and uploaded again.
@@ -120,10 +151,9 @@ export function parseListPage(xml: string): { keys: string[]; next: string | und
   const body = wholeListing(xml);
   const truncated = [...body.matchAll(/<IsTruncated>([^<]*)<\/IsTruncated>/g)].map((m) => m[1]);
   if (truncated.length !== 1 || (truncated[0] !== "true" && truncated[0] !== "false")) throw new ListingError("the listing does not say once whether it is truncated");
-  const keys = [...body.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unescapeXml(m[1] ?? ""));
-  if (keys.length !== count(body, /<Contents>/g)) throw new ListingError("the listing has a Contents without its Key");
-  const keyCount = /<KeyCount>(\d+)<\/KeyCount>/.exec(body)?.[1];
-  if (keyCount !== undefined && Number(keyCount) !== keys.length) throw new ListingError(`the listing says ${keyCount} keys and holds ${keys.length}`);
+  const keys = keysOf(body);
+  const keyCount = /<KeyCount>([^<]*)<\/KeyCount>/.exec(body)?.[1];
+  if (keyCount !== undefined && (!/^\d+$/.test(keyCount) || Number(keyCount) !== keys.length)) throw new ListingError(`the listing's KeyCount does not match the ${keys.length} keys it holds`);
   if (truncated[0] === "false") return { keys, next: undefined };
   const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(body)?.[1];
   if (next === undefined) throw new ListingError("a truncated listing with no NextContinuationToken");
@@ -238,7 +268,8 @@ export async function listOnce(bucket: string, prefix: string, io: Io): Promise<
     } catch (e) {
       return { error: thrown(e) };
     }
-    if (!response.ok) return { error: await failure(response) };
+    // A listing page is 200 or nothing: a 206 would be part of one.
+    if (response.status !== 200) return { error: await failure(response) };
     let page: { keys: string[]; next: string | undefined };
     try {
       page = parseListPage(await response.text());

@@ -71,7 +71,7 @@ describe("a number", () => {
   test("is left alone inside a lasting effect", () => {
     const lasting = line("lasting", of("lasting", [plain("以降、元気+"), place("EffectValue1", "1")]));
     expect(one(card([...BLOCK, ...lasting, ...TAIL]), grow("BlockAdd", { value: 4 }))).toBe("4 / ・元気+6 / ・以降、元気+1 / レッスン中1回");
-    expect(() => one(card([...lasting, ...TAIL]), grow("BlockAdd", { value: 4 }))).toThrow("card level 1 with 1: grow-0 finds no number to raise");
+    expect(() => one(card([...lasting, ...TAIL]), grow("BlockAdd", { value: 4 }))).toThrow("card level 1 with 1: grow-0 finds no effect to change");
   });
 
   test("can be turns, and a percentage, whose values are tenths of a percent", () => {
@@ -84,6 +84,14 @@ describe("a number", () => {
     expect(build(card([...LESSON, ...TAIL]), [[grow("LessonAdd", { value: 3 })], [grow("LessonAdd", { value: 11 })]]).map(shown)).toEqual(["4 / ・パラメータ+12 / レッスン中1回", "4 / ・パラメータ+20 / レッスン中1回"]);
   });
 
+  test("stops when one of the effects it raises has no such number, or two", () => {
+    const bare = line("lesson-if", of("lesson-if", [plain("パラメータ+15")]));
+    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("card level 1 with 1: grow-0 does not find one EffectValue1 in a line it changes");
+    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("does not find one LessonCountAdd in a line it changes");
+    const twice = line("lesson", [...gain("lesson", "パラメータ", 9), ...gain("lesson", "と", 3)]);
+    expect(() => one(card([...twice, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
+  });
+
   test("stops on a kind that is not known, and on a number that is not one", () => {
     expect(() => one(card(LESSON), grow("Surprise"))).toThrow("is of a kind that is not known: Surprise");
     expect(() => one(card(line("block", of("block", [place("EffectValue1", "多め")]))), grow("BlockAdd", { value: 1 }))).toThrow('changes "多め", which is not a number');
@@ -94,7 +102,7 @@ describe("the count of パラメータ", () => {
   test("fills its place on the card's own effects only", () => {
     const lasting = line("lasting", of("lasting", [plain("以降、パラメータ+5"), COUNT]));
     expect(one(card([...LESSON, ...lasting, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toBe("4 / ・パラメータ+9（2回） / ・以降、パラメータ+5 / レッスン中1回");
-    expect(() => one(card([...lasting, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("finds no place for the count");
+    expect(() => one(card([...lasting, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("finds no effect to change");
   });
 });
 
@@ -123,13 +131,40 @@ describe("an effect", () => {
     expect(one(row, change, grow("PlayEffectTriggerChange", { targetPlayEffectProduceExamTriggerIds: ["over-8"] }))).toBe("4 / ・以降、元気+1 / レッスン中1回");
   });
 
+  test("put in place of another is raised as the kind it now is", () => {
+    const change = grow("EffectChange", { playProduceExamEffectId: "block", targetPlayProduceExamEffectIds: ["lesson"] });
+    expect(one(card([...LESSON, ...TAIL]), grow("BlockAdd", { value: 10 }), change)).toBe("4 / ・元気+14 / レッスン中1回");
+    expect(() => one(card([...LESSON, ...TAIL]), grow("LessonAdd", { value: 10 }), change)).toThrow("finds no effect to change");
+  });
+
   test("stops when the line to change is not there once, and when the new one is no line", () => {
     const change = grow("EffectChange", { playProduceExamEffectId: "block", targetPlayProduceExamEffectIds: ["lesson"] });
     expect(() => one(card([...BLOCK, ...TAIL]), change)).toThrow("grow-0 does not change one line");
     expect(() => one(card([...LESSON, ...LESSON, ...TAIL]), change)).toThrow("grow-0 does not change one line");
     expect(() => one(card([...LESSON, ...TAIL]), { ...add, playProduceExamEffectId: "headless" })).toThrow("headless is not a line with a ・");
-    expect(() => one(card([...LESSON, ...TAIL]), { ...add, playProduceExamEffectId: "gone" })).toThrow("gone is not in ProduceExamEffect");
+    expect(() => one(card([...LESSON, ...TAIL]), { ...add, playProduceExamEffectId: "gone" })).toThrow("card level 1 with 1: gone is not in ProduceExamEffect");
     expect(() => one(card(LESSON), add)).toThrow("does not have the one place EffectAdd");
+  });
+});
+
+describe("words the tables lack", () => {
+  const broken = (over: Partial<typeof TABLES>, g: RawGrowEffect) => () => {
+    const kinds = [{ id: "kind", steps: [{ step: 1 }] }];
+    const customizes = [{ id: "kind", customizeCount: 1, description: "", overwriteProduceCardGrowEffectType: "", produceCardGrowEffectIds: [g.id] }];
+    const initial = place("InitialAdd", "", { targetId: "Description_ProduceCardIsInitial" });
+    return buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds } }], { ...TABLES, ...over, cards: [card([initial, ...on("over-8", [plain("8以上の場合、使用可"), END]), ...LESSON, ...TAIL])], customizes, growEffects: [g] });
+  };
+
+  test("stop the run, so that a change is never lost", () => {
+    expect(broken({ labels: [{ id: "Description_ProduceCardIsInitial", produceDescriptions: [] }] }, grow("InitialAdd"))).toThrow("card level 1 with 1: Description_ProduceCardIsInitial has no words");
+    expect(broken({ statusEnchants: [{ id: "growth", produceDescriptions: [DOT] }] }, grow("CardStatusEnchantChange", { produceCardStatusEnchantId: "growth" }))).toThrow("growth has no words");
+    expect(broken({ examEffects: [...TABLES.examEffects, effect("silent", "ExamBlock")] }, grow("EffectAdd", { playProduceExamEffectId: "silent" }))).toThrow("silent has no words");
+    expect(broken({ examTriggers: [...TABLES.examTriggers, { id: "silent", playProduceDescriptions: [], playEffectProduceDescriptions: [] }] }, grow("PlayTriggerChange", { targetPlayEffectProduceExamTriggerIds: ["over-8"], playProduceExamTriggerId: "silent" }))).toThrow("silent has no words");
+    expect(broken({ labels: [{ id: "Description_LessonCountAdd_CountSection", produceDescriptions: [plain("（回）")] }] }, grow("LessonCountAdd", { value: 1 }))).toThrow("does not have one place for the count");
+  });
+
+  test("and so does a row that is there twice", () => {
+    expect(broken({ labels: [...TABLES.labels, ...TABLES.labels.slice(0, 1)] }, grow("InitialAdd"))).toThrow("ProduceDescriptionLabel: Description_LessonCountAdd_CountSection appears twice");
   });
 });
 
@@ -169,7 +204,12 @@ describe("the rest", () => {
     expect(one(row, grow("CostReduce", { value: 5 }))).toStartWith("0 / 集中消費2 / ");
     expect(one(row, grow("CostLessonBuffReduce", { value: 1 }))).toStartWith("3 / 集中消費1 / ");
     expect(one(row, grow("CostLessonBuffReduce", { value: 2 }))).toBe("3 / ・パラメータ+9 / レッスン中1回");
-    expect(() => one(card([...LESSON, ...TAIL]), grow("CostLessonBuffReduce", { value: 1 }))).toThrow("does not find one cost");
+    expect(() => one(card([...LESSON, ...TAIL]), grow("CostLessonBuffReduce", { value: 1 }))).toThrow("does not find its one cost");
+    // A cost of something else, and one whose number is not marked as a cost.
+    expect(() => one(row, grow("CostReviewReduce", { value: 1 }))).toThrow('does not find its one cost in "集中消費2"');
+    expect(() => one(card([plain("集中消費", { isCost: true }), place("CostValue", "2"), END, ...LESSON, ...TAIL]), grow("CostLessonBuffReduce", { value: 2 }))).toThrow("does not find its one cost");
+    const turns = [plain("好調消費", { isCost: true }), place("CostValue", "2", { isCost: true }), plain("ターン", { isCost: true }), plain("", { isCost: true })];
+    expect(one(card([...turns, ...LESSON, ...TAIL]), grow("CostParameterBuffReduce", { value: 1 }))).toStartWith("4 / 好調消費1ターン / ");
   });
 });
 
@@ -191,7 +231,18 @@ describe("buildCustomizedTexts", () => {
     expect(buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds: [] } }], tables)).toEqual([]);
     const kinds = [{ id: "kind", steps: [{ step: 1 }] }];
     expect(() => buildCustomizedTexts([{ id: "card", upgrade: 2, customization: { kinds } }], tables)).toThrow("card level 2: not a ProduceCard row");
-    expect(() => buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds } }], tables)).toThrow("kind has no step 1");
-    expect(() => buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds } }], { ...tables, customizes: [{ id: "kind", customizeCount: 1, description: "", overwriteProduceCardGrowEffectType: "", produceCardGrowEffectIds: ["gone"] }] })).toThrow("gone is not in ProduceCardGrowEffect");
+    expect(() => buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds } }], tables)).toThrow("card level 1 with 1: kind step 1 does nothing");
+    expect(() => buildCustomizedTexts([{ id: "card", upgrade: 1, customization: { kinds } }], { ...tables, customizes: [{ id: "kind", customizeCount: 1, description: "", overwriteProduceCardGrowEffectType: "", produceCardGrowEffectIds: ["gone"] }] })).toThrow("card level 1 with 1: gone is not in ProduceCardGrowEffect");
+  });
+
+  test("stops on a step that does nothing, on steps that are not 1, 2, …, and on a step or grow effect there twice", () => {
+    const row = { id: "kind", customizeCount: 1, description: "", overwriteProduceCardGrowEffectType: "", produceCardGrowEffectIds: ["CostReduce"] };
+    const tables = { ...TABLES, cards: [card(LESSON)], customizes: [row], growEffects: [grow("CostReduce", { value: 1 })] };
+    const listed = (...steps: number[]) => [{ id: "card", upgrade: 1, customization: { kinds: [{ id: "kind", steps: steps.map((step) => ({ step })) }] } }];
+    expect(buildCustomizedTexts(listed(1), tables)[0]?.texts).toHaveLength(1);
+    expect(() => buildCustomizedTexts(listed(1), { ...tables, customizes: [{ ...row, produceCardGrowEffectIds: [] }] })).toThrow("card level 1 with 1: kind step 1 does nothing");
+    for (const bad of [[], [0, 1], [1, 3], [1, 1]]) expect(() => buildCustomizedTexts(listed(...bad), tables)).toThrow("card level 1: the steps of kind are");
+    expect(() => buildCustomizedTexts(listed(1), { ...tables, customizes: [row, row] })).toThrow("ProduceCardCustomize: kind step 1 appears twice");
+    expect(() => buildCustomizedTexts(listed(1), { ...tables, growEffects: [...tables.growEffects, ...tables.growEffects] })).toThrow("ProduceCardGrowEffect: CostReduce appears twice");
   });
 });

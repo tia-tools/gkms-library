@@ -90,9 +90,10 @@ describe("a number", () => {
     expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("does not find one LessonCountAdd in each line it changes");
     const twice = line("lesson", [...gain("lesson", "パラメータ", 9), ...gain("lesson", "と", 3)]);
     expect(() => one(card([...twice, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
-    // A second effect on a line whose ・ is not marked as its own, and two numbers beside a line with none.
-    const unmarked = [DOT, ...gain("lesson-if", "パラメータ", 15), END];
-    for (const row of [[...LESSON, ...unmarked], [...twice, ...bare]]) expect(() => one(card([...row, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
+    // A line is the effect's by its words, whatever its ・ is marked with.
+    const unmarked = (words: Raw[]) => card([...LESSON, DOT, ...words, END, ...TAIL]);
+    expect(one(unmarked(gain("lesson-if", "パラメータ", 15)), grow("LessonAdd", { value: 6 }))).toBe("4 / ・パラメータ+15 / ・パラメータ+21 / レッスン中1回");
+    expect(() => one(unmarked(of("lesson-if", [plain("パラメータ+15")])), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
   });
 
   test("changes by a whole number above 0 as it is shown, whatever is changed", () => {
@@ -165,7 +166,7 @@ describe("words the tables lack", () => {
   };
 
   test("stop the run, so that a change is never lost", () => {
-    expect(broken({ labels: [{ id: "Description_ProduceCardIsInitial", produceDescriptions: [plain("<nobr></nobr>")] }] }, grow("InitialAdd"))).toThrow("card level 1 with 1: Description_ProduceCardIsInitial has no words");
+    for (const none of [[], [plain("<nobr></nobr>")]]) expect(broken({ labels: [{ id: "Description_ProduceCardIsInitial", produceDescriptions: none }] }, grow("InitialAdd"))).toThrow("card level 1 with 1: Description_ProduceCardIsInitial has no words");
     expect(broken({ statusEnchants: [{ id: "growth", produceDescriptions: [DOT] }] }, grow("CardStatusEnchantChange", { produceCardStatusEnchantId: "growth" }))).toThrow("growth has no words");
     expect(broken({ examEffects: [...TABLES.examEffects, effect("silent", "ExamBlock")] }, grow("EffectAdd", { playProduceExamEffectId: "silent" }))).toThrow("silent has no words");
     expect(broken({ examTriggers: [...TABLES.examTriggers, { id: "silent", playProduceDescriptions: [], playEffectProduceDescriptions: [] }] }, grow("PlayTriggerChange", { targetPlayEffectProduceExamTriggerIds: ["over-8"], playProduceExamTriggerId: "silent" }))).toThrow("silent has no words");

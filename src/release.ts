@@ -12,7 +12,7 @@ import type { Latest, LatestFile } from "../formats/latest.v2.ts";
 import { byCodeUnit } from "./order.ts";
 
 /** The formats this repository builds. The pointer itself takes any name (formats/latest.v2.ts). */
-export type FormatName = "idols" | "items" | "skill-card-texts" | "skill-cards" | "support-cards";
+export type FormatName = "idols" | "items" | "skill-card-customized-texts" | "skill-card-texts" | "skill-cards" | "support-cards";
 
 /** One format's content as a run built it. */
 export interface Built {

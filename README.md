@@ -19,12 +19,13 @@ Everything is a plain file at the address, readable from any origin.
 | `img/w112/<asset>.webp`, `img/w112/<asset>-<idol id>.webp` | Skill card icon, 112 × 112; one per idol where the card is drawn differently for each. |
 | `img/w112/img_sd_<idol id>_face-00.webp` | An idol's face, 112 × 112. |
 
-The five data formats, each at version 1:
+The six data formats, each at version 1:
 
 - **`idols`**: the playable idols, in the game's order.
 - **`support-cards`**: every support card, with the effects that raise Vocal, Dance or Visual read into a structure (what kind, on which trigger), and the list of effects that could not be read.
 - **`skill-cards`**: every skill card at every upgrade level, and every memory ability.
 - **`skill-card-texts`**: what each of those skill cards does at each level, as the game writes it: the text in pieces, the stamina it costs, and whether a deck may hold it twice (重複不可).
+- **`skill-card-customized-texts`**: the same text and stamina for each card that can be customized, with every combination of its customizations' steps.
 - **`items`**: every P-item, as plain facts.
 
 A release is named by the UTC minute it was made and the first 8 hex digits of its SHA-256, such as `20261113T0226Z-0513c9bc`. A release is made only when the content changed.
@@ -50,7 +51,7 @@ An image a release names may be missing for a while: the game sometimes lists a 
 Bun 1.4.3 for the data, Python with uv for the images.
 
     bun install
-    bun run generate                    # the five data files, as releases with the pointers, into out/site/
+    bun run generate                    # the six data files, as releases with the pointers, into out/site/
     bun run compare --site out/site     # against what gakumas-supportcards publishes; exits 1 on an unexpected difference
     bun test && bun run type-check && bun run lint
 

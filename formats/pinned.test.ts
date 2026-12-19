@@ -21,6 +21,8 @@ const PUBLISHED: Readonly<Record<string, string>> = {
   // With #46, at the first run that publishes it
   "latest.v2.ts": "71b359dca32624212046a6a149eecdedd4d4a4ca2703844171d412e62c59a69e",
   "skill-card-texts.v1.ts": "931a5bc278c1fe81dfde713fc5e4e5f516d777996776ff2e0c15aa4d96c96e14",
+  // With #50, at the first run that publishes it
+  "skill-card-customized-texts.v1.ts": "34b02aee4bfc0baddcf9f64173c3e0a0593a6019e41245bb4f848ecf9f3cd388",
 };
 
 const sha256 = (name: string): string => createHash("sha256").update(readFileSync(join(import.meta.dirname, name))).digest("hex");

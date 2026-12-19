@@ -75,10 +75,14 @@ function fixture(): { tables: SkillCardTables; skills: RawProduceSkill[] } {
       step("k-generic", 1, "", "g-lesson"),
     ],
     growEffects: [
-      { id: "g-lesson", effectType: "ProduceCardGrowEffectType_LessonAdd" },
-      { id: "g-effect", effectType: "ProduceCardGrowEffectType_EffectAdd" },
-      { id: "g-count", effectType: "ProduceCardGrowEffectType_LessonCountAdd" },
+      growEffect("g-lesson", "ProduceCardGrowEffectType_LessonAdd"),
+      growEffect("g-effect", "ProduceCardGrowEffectType_EffectAdd"),
+      growEffect("g-count", "ProduceCardGrowEffectType_LessonCountAdd"),
     ],
+    examEffects: [],
+    examTriggers: [],
+    statusEnchants: [],
+    labels: [],
     growEffectDescriptions: [
       { type: "ProduceCardGrowEffectType_LessonAdd", produceCardCustomizeDescription: "パラメータ+" },
       { type: "ProduceCardGrowEffectType_EffectAdd", produceCardCustomizeDescription: "効果追加" },
@@ -117,6 +121,8 @@ function build(edit: (f: { tables: SkillCardTables; skills: RawProduceSkill[] })
   return { cards: buildSkillCards(f.tables, NOW), abilities: buildMemoryAbilities(f.tables.memoryAbilities, f.tables.cards, f.skills, NOW) };
 }
 const find = (cards: readonly SkillCard[], id: string, upgrade = 0): SkillCard | undefined => cards.find((c) => c.id === id && c.upgrade === upgrade);
+
+const growEffect = (id: string, effectType: string) => ({ id, effectType, value: 0, playProduceExamTriggerId: "", playEffectProduceExamTriggerId: "", targetPlayEffectProduceExamTriggerIds: [], playProduceExamEffectId: "", targetPlayProduceExamEffectIds: [], produceCardStatusEnchantId: "", playMovePositionType: "" });
 
 describe("the cards", () => {
   test("are every released row exactly once, at every upgrade level, and no row released later", () => {

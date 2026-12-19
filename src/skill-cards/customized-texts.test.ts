@@ -86,10 +86,19 @@ describe("a number", () => {
 
   test("stops when one of the effects it raises has no such number, or two", () => {
     const bare = line("lesson-if", of("lesson-if", [plain("パラメータ+15")]));
-    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("card level 1 with 1: grow-0 does not find one EffectValue1 in a line it changes");
-    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("does not find one LessonCountAdd in a line it changes");
+    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("card level 1 with 1: grow-0 does not find one EffectValue1 in each line it changes");
+    expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("does not find one LessonCountAdd in each line it changes");
     const twice = line("lesson", [...gain("lesson", "パラメータ", 9), ...gain("lesson", "と", 3)]);
     expect(() => one(card([...twice, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
+    // A second effect on a line whose ・ is not marked as its own, and two numbers beside a line with none.
+    const unmarked = [DOT, ...gain("lesson-if", "パラメータ", 15), END];
+    for (const row of [[...LESSON, ...unmarked], [...twice, ...bare]]) expect(() => one(card([...row, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
+  });
+
+  test("changes by a whole number above 0 as it is shown, whatever is changed", () => {
+    const bad = "changes a number by";
+    for (const value of [0, -20, 1.5]) for (const kind of ["LessonAdd", "LessonCountAdd", "CostReduce", "CostLessonBuffReduce"]) expect(() => one(card([...LESSON, ...TAIL]), grow(kind, { value }))).toThrow(`grow-0 ${bad} ${value}`);
+    expect(() => one(card([...LESSON, ...TAIL]), grow("LessonDependBlockAdd", { value: 205 }))).toThrow(`${bad} 205`);
   });
 
   test("stops on a kind that is not known, and on a number that is not one", () => {
@@ -156,7 +165,7 @@ describe("words the tables lack", () => {
   };
 
   test("stop the run, so that a change is never lost", () => {
-    expect(broken({ labels: [{ id: "Description_ProduceCardIsInitial", produceDescriptions: [] }] }, grow("InitialAdd"))).toThrow("card level 1 with 1: Description_ProduceCardIsInitial has no words");
+    expect(broken({ labels: [{ id: "Description_ProduceCardIsInitial", produceDescriptions: [plain("<nobr></nobr>")] }] }, grow("InitialAdd"))).toThrow("card level 1 with 1: Description_ProduceCardIsInitial has no words");
     expect(broken({ statusEnchants: [{ id: "growth", produceDescriptions: [DOT] }] }, grow("CardStatusEnchantChange", { produceCardStatusEnchantId: "growth" }))).toThrow("growth has no words");
     expect(broken({ examEffects: [...TABLES.examEffects, effect("silent", "ExamBlock")] }, grow("EffectAdd", { playProduceExamEffectId: "silent" }))).toThrow("silent has no words");
     expect(broken({ examTriggers: [...TABLES.examTriggers, { id: "silent", playProduceDescriptions: [], playEffectProduceDescriptions: [] }] }, grow("PlayTriggerChange", { targetPlayEffectProduceExamTriggerIds: ["over-8"], playProduceExamTriggerId: "silent" }))).toThrow("silent has no words");
@@ -188,6 +197,11 @@ describe("the rest", () => {
     expect(one(card([...LESSON, place("EffectAdd"), ...growing("old", "成長：+15"), END, LOST]), grow("CardStatusEnchantChange", { produceCardStatusEnchantId: "growth" }))).toBe("4 / ・パラメータ+9 / ・成長：+3 / レッスン中1回");
   });
 
+  test("a card with two 成長 stops the run: which one is replaced is not said", () => {
+    const change = grow("CardStatusEnchantChange", { produceCardStatusEnchantId: "growth" });
+    expect(() => one(card([...LESSON, place("EffectAdd"), ...growing("old", "成長：+15"), ...growing("other", "成長：+1"), END, LOST]), change)).toThrow("grow-0 finds more than one 成長");
+  });
+
   test("開始時手札に入る is a line of its own, and レッスン中1回 is taken away", () => {
     const initial = place("InitialAdd", "", { targetId: "Description_ProduceCardIsInitial" });
     expect(one(card([initial, ...LESSON, ...TAIL]), grow("InitialAdd"))).toBe("4 / 開始時手札に入る / ・パラメータ+9 / レッスン中1回");
@@ -210,6 +224,8 @@ describe("the rest", () => {
     expect(() => one(card([plain("集中消費", { isCost: true }), place("CostValue", "2"), END, ...LESSON, ...TAIL]), grow("CostLessonBuffReduce", { value: 2 }))).toThrow("does not find its one cost");
     const turns = [plain("好調消費", { isCost: true }), place("CostValue", "2", { isCost: true }), plain("ターン", { isCost: true }), plain("", { isCost: true })];
     expect(one(card([...turns, ...LESSON, ...TAIL]), grow("CostParameterBuffReduce", { value: 1 }))).toStartWith("4 / 好調消費1ターン / ");
+    const unmarked = turns.map((piece) => (piece["text"] === "ターン" ? plain("ターン") : piece));
+    expect(() => one(card([...unmarked, ...LESSON, ...TAIL]), grow("CostParameterBuffReduce", { value: 2 }))).toThrow("does not find its one cost");
   });
 });
 

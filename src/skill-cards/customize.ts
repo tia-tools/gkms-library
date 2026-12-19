@@ -12,6 +12,7 @@
  */
 
 import type { RawDescribed, RawExamEffect, RawExamTrigger, RawGrowEffect, SkillCardTables } from "../tables.ts";
+import { textLines } from "./texts.ts";
 
 /** A piece as the tables have it; `texts.ts` checks the text, type and target of what comes out. */
 export type Piece = Readonly<Record<string, unknown>>;
@@ -23,7 +24,7 @@ const kindOf = (grow: RawGrowEffect): string => grow.effectType.replace("Produce
 const isDot = (piece: Piece): boolean => piece["targetId"] === "Label_StyleDot";
 const isEnd = (piece: Piece): boolean => piece["text"] === "" && piece["produceDescriptionType"] === END["produceDescriptionType"];
 const place = (name: string) => (piece: Piece): boolean => piece["examDescriptionType"] === `ExamDescriptionType_Customize${name}`;
-const textOf = (pieces: readonly Piece[]): string => pieces.map((piece) => String(piece["text"])).join("");
+const textOf = (pieces: readonly Piece[]): string => pieces.map((piece) => String(piece["text"])).join("").replaceAll(/<\/?nobr>/g, "");
 
 /** The effects that say パラメータ+N. */
 const PLAIN_PARAMETER = ["ExamLesson", "ExamMultipleLessonBuffLesson", "ExamLessonAddMultipleParameterBuff", "ExamLessonFullPowerPoint"];
@@ -118,11 +119,12 @@ function placesIn({ pieces, grow, find, where }: Change, effects: readonly strin
   const isOfKind = isOf(effects, find);
   const lines = pieces.flatMap((piece, i) => (isDot(piece) && isOfKind(piece) ? [i] : []));
   if (lines.length === 0) throw new Error(`${where}: ${grow.id} finds no effect to change`);
+  if (pieces.filter((piece) => place(name)(piece) && isOfKind(piece)).length !== lines.length) throw new Error(`${where}: ${grow.id} does not find one ${name} in each line it changes`);
   return new Set(
     lines.map((start) => {
       const end = pieces.findIndex((piece, i) => i > start && isDot(piece));
-      const [found, ...others] = pieces.slice(start, end === -1 ? undefined : end).filter((piece) => place(name)(piece) && isOfKind(piece));
-      if (found === undefined || others.length > 0) throw new Error(`${where}: ${grow.id} does not find one ${name} in a line it changes`);
+      const found = pieces.slice(start, end === -1 ? undefined : end).find((piece) => place(name)(piece) && isOfKind(piece));
+      if (found === undefined) throw new Error(`${where}: ${grow.id} does not find one ${name} in each line it changes`);
       return found;
     }),
   );
@@ -167,6 +169,8 @@ function changeCondition({ pieces, grow, find, where }: Change, said: (trigger: 
 function changeGrowth({ pieces, grow, find, where }: Change): Piece[] {
   const words = [...wordsOf(find.growth(grow.produceCardStatusEnchantId).produceDescriptions, grow.produceCardStatusEnchantId, where), END];
   const isGrowth = (piece: Piece): boolean => typeof piece["originProduceCardStatusEnchantId"] === "string" && piece["originProduceCardStatusEnchantId"] !== "";
+  // One 成長 is one run of pieces: of two, the table does not say which the new one replaces.
+  if (pieces.filter((piece, i) => isGrowth(piece) && pieces[i - 1]?.["originProduceCardStatusEnchantId"] !== piece["originProduceCardStatusEnchantId"]).length > 1) throw new Error(`${where}: ${grow.id} finds more than one 成長`);
   return pieces.some(isGrowth) ? swap(pieces, isGrowth, words, where) : fill(pieces, "EffectAdd", words, where, "after");
 }
 
@@ -204,9 +208,9 @@ const COSTS: ReadonlyMap<string, string> = new Map([
 function lowerCost({ pieces, grow, where }: Change): Piece[] {
   const isCost = (piece: Piece): boolean => piece["isCost"] === true;
   const [cost, ...others] = pieces.filter(place("CostValue"));
-  const said = textOf(pieces.filter(isCost)).replaceAll(/<\/?nobr>/g, "");
+  const said = textOf(pieces.filter(isCost));
   const named = `${COSTS.get(kindOf(grow)) ?? "?"}消費${String(cost?.["text"])}`;
-  if (cost === undefined || others.length > 0 || (said !== named && said !== `${named}ターン`)) throw new Error(`${where}: ${grow.id} does not find its one cost in ${JSON.stringify(said)}`);
+  if (cost === undefined || others.length > 0 || textLines(pieces, where)[0]?.pieces.join("") !== said || (said !== named && said !== `${named}ターン`)) throw new Error(`${where}: ${grow.id} does not find its one cost in ${JSON.stringify(said)}`);
   const less = raised(cost, -grow.value, where);
   return Number(less["text"]) > 0 ? pieces.map((piece) => (piece === cost ? less : piece)) : pieces.filter((piece) => !isCost(piece));
 }
@@ -239,6 +243,9 @@ export function customizer(tables: CustomizeTables): (card: Customized, grow: Ra
   const growth = byId(tables.statusEnchants, "ProduceCardStatusEnchant");
   const label = byId(tables.labels, "ProduceDescriptionLabel");
   return (card, grow, where) => {
+    const unit = NUMBERS.get(kindOf(grow))?.unit ?? 1;
+    const isChangeOfNumber = isNumberKind(grow) || /^Cost\w*Reduce$/.test(kindOf(grow));
+    if (isChangeOfNumber && (grow.value <= 0 || !Number.isInteger(grow.value / unit))) throw new Error(`${where}: ${grow.id} changes a number by ${grow.value}`);
     if (kindOf(grow) === "CostReduce") return { ...card, stamina: Math.max(0, card.stamina - grow.value) };
     const find: Lookup = { effect: (id) => effect(id, where), trigger: (id) => trigger(id, where), growth: (id) => growth(id, where), label: (id) => label(id, where) };
     const write = CHANGES.get(kindOf(grow)) ?? raiseNumber;

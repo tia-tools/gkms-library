@@ -177,7 +177,7 @@ describe("cloudflare-token.yml", () => {
 });
 
 // GitHub disables a public repository's schedules after 60 days without activity; that re-enabling prevents it is
-// likely, not documented (Taka499/nudge, decision A31).
+// likely, not documented or proven (Taka499/nudge, decision A31).
 describe("every scheduled workflow re-enables itself", () => {
   for (const name of FILES.filter((file) => "schedule" in read(file).wf.on)) {
     test(`${name}: a job of its own, waiting for nothing, that may only manage workflows`, () => {

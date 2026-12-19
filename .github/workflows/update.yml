@@ -17,8 +17,8 @@
 # unexpected difference (which fails the run after its publication), when anything was published,
 # when the run was started by hand, and on Monday mornings regardless: this run commits nothing, so
 # GitHub may disable its schedule after 60 days without other activity in the repository. The job
-# keep-alive is there to prevent that, which is likely but not proven, so a Monday without the message
-# is still how a stopped schedule is noticed. notify is a job of its own so that it is the only one
+# keep-alive is there to prevent that, which is likely but not documented or proven, so a Monday
+# without the message is still how a stopped schedule is noticed. notify is a job of its own so that it is the only one
 # that can mint an OIDC token, and it never sees the Cloudflare token.
 name: Update
 
@@ -125,9 +125,10 @@ jobs:
           body: ${{ needs.update.outputs.body || 'The run left no description.' }}
 
   # GitHub disables a public repository's schedules after 60 days without activity, so every run
-  # re-enables this workflow, unless a person disabled it while the run was under way. GitHub does
-  # not document that this restarts the 60 days, so it is a likely prevention, not a proven one
-  # (Taka499/nudge, docs/plans/EXECPLAN_NUDGE.md decision A31).
+  # re-enables this workflow, unless it finds that a person disabled it while the run was under way; a
+  # disable in the instant between the two calls is undone. GitHub does not document that this restarts
+  # the 60 days, so it is a likely prevention, not a proven one (Taka499/nudge,
+  # docs/plans/EXECPLAN_NUDGE.md decision A31).
   keep-alive:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -111,6 +111,9 @@ Each milestone is one issue and one branch, merged through a pull request into `
 - Observation: a skill card's text alone does not say what a higher level changes. Of the cards a deck may hold twice, 145 rows at level 2 or 3 have the same text as level 1 and differ only in stamina (愛嬌 costs 4, 3 and 2 at `+`, `++` and `+++`). The stamina paid past 元気 is always the text's first line (228 rows of 228), the other stamina never.
   Evidence: counted over the 1,873 rows of `ProduceCard` fetched on 2026-12-19.
 
+- Observation: the game marks in a skill card's text what a customization can change. Each number and empty place has a kind (`ExamDescriptionType_CustomizeEffectValue1`, `…EffectAdd`), each piece names the effect, condition or 成長 it comes from, and `ProduceExamEffect` has the finished line of an effect a customization adds or swaps in (`customizeProduceDescriptions`). So a customized text can be written without composing any words.
+  Evidence: all 747 rows that can be customized, with all 7,995 combinations, are written with no exception on the tables of 2026-12-19 (#50).
+
 ## Decision Log
 
 The decisions are numbered L1, L2, … Decisions that outlive this plan are also ADRs under `docs/adr/`; the ADR is the durable record.
@@ -278,6 +281,14 @@ The decisions are numbered L1, L2, … Decisions that outlive this plan are also
 - Decision: L42 — the larger P-item icon #46 also asked for is not made.
   Rationale: gkms-tops now uses gakumas-tools' pictures, and no other app asked for it.
   Date/Author: 2026-12-19, agent; the change of pictures was the user's.
+
+- Decision: L43 — a sixth format, `skill-card-customized-texts` version 1, says what each card does once customized: its text and stamina with every combination of its customizations' steps, also past the number of them the game allows. The builder writes each customization into the game's own pieces, in the tables' own words, and stops on anything that does not fit.
+  Rationale: gkms-tops has to show a customized card's text. An app would otherwise need the game's rules for it, and four more tables. Every combination is 7,995 texts in 2.5 MB, which an app looks up. Combinations past the limit are there because gakumas-tools and gkms-tops let a person pick them.
+  Date/Author: 2026-12-19, agent, for #50; that the text must follow the customizations is the user's.
+
+- Decision: L44 — a customization that raises a number raises it on every effect of its kind that the card has at once, under a condition too, and not inside a lasting or delayed effect.
+  Rationale: gakumas-tools' simulator adds a card's 成長 to each of its direct gains, and the game's table gives a lasting effect another type. Nine cards have a second number this decides (メイクアップ, コール＆レスポンス); it has not been checked in the game. A step replaces the one before it: the table's steps 1, 2 and 5 are the simulator's totals.
+  Date/Author: 2026-12-19, agent, for #50.
 
 ## Outcomes & Retrospective
 
@@ -640,3 +651,5 @@ Revision note, 2026-11-16 (#26, #23, after a Codex review of the branch): decisi
 Revision note, 2026-11-29 (#35): Surprises & Discoveries records the HEADs the address leaves unanswered, and that the image check now asks them again before it stops the run.
 
 Revision note, 2026-12-19 (#46): decisions L40 to L42 add the skill cards' texts and the second pointer, for gkms-tops. Surprises & Discoveries records the search tag that stopped the runs from publishing.
+
+Revision note, 2026-12-19 (#50): decisions L43 and L44 add the customized skill cards' texts, for gkms-tops.

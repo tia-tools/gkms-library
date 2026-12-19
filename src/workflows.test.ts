@@ -176,19 +176,25 @@ describe("cloudflare-token.yml", () => {
   });
 });
 
-// GitHub disables a public repository's schedules after 60 days without activity (Taka499/nudge, decision A31).
+// GitHub disables a public repository's schedules after 60 days without activity; that re-enabling prevents it is
+// likely, not documented (Taka499/nudge, decision A31).
 describe("every scheduled workflow re-enables itself", () => {
   for (const name of FILES.filter((file) => "schedule" in read(file).wf.on)) {
     test(`${name}: a job of its own, waiting for nothing, that may only manage workflows`, () => {
       const job: unknown = read(name).wf.jobs["keep-alive"];
       expect(job).toEqual({
         "runs-on": "ubuntu-latest",
+        "timeout-minutes": 5,
         permissions: { actions: "write" },
         steps: [
           {
             name: "Re-enable this workflow",
             env: { GH_TOKEN: "${{ github.token }}" },
-            run: `gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/${name}/enable"`,
+            run: [
+              `state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${name}" --jq .state)"`,
+              `if [ "$state" != disabled_manually ]; then gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/${name}/enable"; fi`,
+              "",
+            ].join("\n"),
           },
         ],
       });

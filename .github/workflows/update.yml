@@ -17,9 +17,9 @@
 # unexpected difference (which fails the run after its publication), when anything was published,
 # when the run was started by hand, and on Monday mornings regardless: this run commits nothing, so
 # GitHub may disable its schedule after 60 days without other activity in the repository. The job
-# keep-alive is there to prevent that, and a Monday without the message is how a stopped schedule is
-# noticed all the same. notify is a job of its own so that it is the only one that can mint an OIDC
-# token, and it never sees the Cloudflare token.
+# keep-alive is there to prevent that, which is likely but not proven, so a Monday without the message
+# is still how a stopped schedule is noticed. notify is a job of its own so that it is the only one
+# that can mint an OIDC token, and it never sees the Cloudflare token.
 name: Update
 
 on:
@@ -125,14 +125,18 @@ jobs:
           body: ${{ needs.update.outputs.body || 'The run left no description.' }}
 
   # GitHub disables a public repository's schedules after 60 days without activity, so every run
-  # re-enables this workflow (Taka499/nudge, docs/plans/EXECPLAN_NUDGE.md decision A31). It names
-  # only its own file: a workflow a person disabled does not run, so this never undoes that.
+  # re-enables this workflow, unless a person disabled it while the run was under way. GitHub does
+  # not document that this restarts the 60 days, so it is a likely prevention, not a proven one
+  # (Taka499/nudge, docs/plans/EXECPLAN_NUDGE.md decision A31).
   keep-alive:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: write
     steps:
       - name: Re-enable this workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable"
+        run: |
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml" --jq .state)"
+          if [ "$state" != disabled_manually ]; then gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable"; fi

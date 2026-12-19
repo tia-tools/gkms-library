@@ -2,6 +2,7 @@
 
 import { parse as parseIdols } from "../formats/idols.v1.ts";
 import { parse as parseItems } from "../formats/items.v1.ts";
+import { parse as parseSkillCardTexts } from "../formats/skill-card-texts.v1.ts";
 import { parse as parseSkillCards } from "../formats/skill-cards.v1.ts";
 import { parse as parseSupportCards } from "../formats/support-cards.v1.ts";
 import type { FormatName } from "./release.ts";
@@ -9,6 +10,7 @@ import type { FormatName } from "./release.ts";
 const CHECKS: Readonly<Record<string, (data: unknown) => unknown>> = {
   "idols v1": parseIdols,
   "items v1": parseItems,
+  "skill-card-texts v1": parseSkillCardTexts,
   "skill-cards v1": parseSkillCards,
   "support-cards v1": parseSupportCards,
 };

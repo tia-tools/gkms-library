@@ -108,6 +108,11 @@ export interface RawProduceCard {
   /** Epoch milliseconds as a string, or "0" for always. */
   viewStartTime: string;
   order: string;
+  stamina: number;
+  forceStamina: number;
+  noDeckDuplication: boolean;
+  /** The pieces of its text; `skill-cards/texts.ts` checks each. */
+  produceDescriptions: unknown[];
 }
 /** One step of a customization kind; the kind's rows share its id. */
 export interface RawCardCustomize {
@@ -303,6 +308,10 @@ const PRODUCE_CARD_FIELDS: FieldTypes<RawProduceCard> = {
   maxCustomizeCount: "number",
   viewStartTime: "string",
   order: "string",
+  stamina: "number",
+  forceStamina: "number",
+  noDeckDuplication: "boolean",
+  produceDescriptions: "list",
 };
 
 /**

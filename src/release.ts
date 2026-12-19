@@ -8,7 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { Latest, LatestFile } from "../formats/latest.v1.ts";
+import type { Latest, LatestFile } from "../formats/latest.v2.ts";
 import { byCodeUnit } from "./order.ts";
 
 export type FormatName = LatestFile["format"];
@@ -75,12 +75,7 @@ export function nextPointer(previous: Latest | null, built: readonly Built[], no
     named.push({ ...b, entry });
   }
   files.sort((a, b) => byCodeUnit(a.format, b.format) || a.formatVersion - b.formatVersion);
-  return { pointer: { pointerVersion: 1, files }, fresh, named };
-}
-
-/** The pointer's text: indented, since a person opens this file; deterministic like every other. */
-export function pointerText(pointer: Latest): string {
-  return `${JSON.stringify(pointer, null, 2)}\n`;
+  return { pointer: { pointerVersion: 2, files }, fresh, named };
 }
 
 /** One line per format that would list fewer entries than the release the previous pointer names; empty when none does. */

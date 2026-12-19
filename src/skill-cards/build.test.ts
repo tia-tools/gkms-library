@@ -23,6 +23,10 @@ function card(id: string, upgradeCount: number, over: Partial<RawProduceCard> = 
     maxCustomizeCount: 0,
     viewStartTime: "0",
     order: `2${id.slice(-3)}000`,
+    stamina: 0,
+    forceStamina: 0,
+    noDeckDuplication: false,
+    produceDescriptions: [],
     ...over,
   };
 }

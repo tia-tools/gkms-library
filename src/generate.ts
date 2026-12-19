@@ -1,6 +1,6 @@
 /**
- * Generates the data files from the game's tables and writes them as releases, with the pointer
- * and the format files, into a directory that mirrors the public bucket.
+ * Generates the data files from the game's tables and writes them as releases, with the two
+ * pointer files and the format files, into a directory that mirrors the public bucket.
  *
  * Usage: bun run generate [--out out/site] [--previous <directory or address>] [--allow-fewer]
  *
@@ -17,8 +17,8 @@ import { join } from "node:path";
 import { hasFlag, option } from "./args.ts";
 import { buildAll } from "./build-all.ts";
 import { writeIfDifferent, writeRelease } from "./files.ts";
-import { fewerEntries, nextPointer, pointerText } from "./release.ts";
-import { POINTER_PATH, readPointer } from "./site.ts";
+import { fewerEntries, nextPointer } from "./release.ts";
+import { pointerFiles, readPointer } from "./site.ts";
 import { loadItemFacts, loadSkillCardTables, loadTables } from "./tables.ts";
 
 const FORMATS_DIR = join(import.meta.dirname, "..", "formats");
@@ -54,7 +54,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const { pointer, fresh, named } = nextPointer(previous, all.built, now);
   for (const f of named) writeRelease(join(out, f.entry.path), f.text);
   copyFormats(out);
-  const pointerMoved = writeIfDifferent(join(out, POINTER_PATH), pointerText(pointer));
+  const moved = [...pointerFiles(pointer)].filter(([path, text]) => writeIfDifferent(join(out, path), text)).map(([path]) => join(out, path));
 
   for (const line of all.lines) {
     const format = line.slice(0, line.indexOf(" "));
@@ -62,7 +62,7 @@ async function main(argv: readonly string[]): Promise<void> {
     console.log(`${line} — ${release ? `new release ${release.entry.release}` : "unchanged"}`);
   }
   for (const u of all.unread) console.log(`  UNREAD ${u.cardId} ${u.cardName} — ${u.reason}`);
-  console.log(pointerMoved ? `wrote ${join(out, POINTER_PATH)}` : "pointer unchanged");
+  console.log(moved.length > 0 ? `wrote ${moved.join(", ")}` : "pointers unchanged");
   writeIfDifferent(join(out, "..", GENERATE_SUMMARY), `${JSON.stringify({ lines: all.lines, fresh: fresh.map((f) => ({ format: f.format, release: f.entry.release, entries: f.entries })), unread: all.unread.length }, null, 2)}\n`);
 }
 

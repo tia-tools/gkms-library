@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parse as parseSupportCards } from "../formats/support-cards.v1.ts";
 import { buildAll, type Sources } from "./build-all.ts";
+import { checkRelease } from "./formats-index.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -22,7 +23,7 @@ function sources(): Sources {
       itemEffects: [],
     },
     skillCardTables: {
-      cards: [{ id: "p_card-01-act-1_002", upgradeCount: 0, name: "カード", assetId: "img_general_skillcard_act-1_002", isCharacterAsset: false, rarity: "ProduceCardRarity_R", planType: "ProducePlanType_Plan1", category: "ProduceCardCategory_ActiveSkill", searchTag: "", originIdolCardId: "", originSupportCardId: "", produceCardCustomizeIds: [], maxCustomizeCount: 0, viewStartTime: "0", order: "2100" }],
+      cards: [{ id: "p_card-01-act-1_002", upgradeCount: 0, name: "カード", assetId: "img_general_skillcard_act-1_002", isCharacterAsset: false, rarity: "ProduceCardRarity_R", planType: "ProducePlanType_Plan1", category: "ProduceCardCategory_ActiveSkill", searchTag: "", originIdolCardId: "", originSupportCardId: "", produceCardCustomizeIds: [], maxCustomizeCount: 0, viewStartTime: "0", order: "2100", stamina: 4, forceStamina: 0, noDeckDuplication: false, produceDescriptions: [{ text: "パラメータ", produceDescriptionType: "ProduceDescriptionType_ProduceExamEffectType", targetId: "Label_ExamLesson" }] }],
       customizes: [],
       growEffects: [],
       growEffectDescriptions: [],
@@ -35,11 +36,24 @@ function sources(): Sources {
 }
 
 describe("buildAll", () => {
-  test("builds the four formats, each with its entry count and a line saying what it lists of how many rows", () => {
+  test("builds the five formats, each with its entry count and a line saying what it lists of how many rows", () => {
     const all = buildAll(sources(), NOW);
-    expect(all.built.map((b) => `${b.format} v${b.formatVersion}: ${b.entries}`)).toEqual(["idols v1: 1", "items v1: 1", "skill-cards v1: 1", "support-cards v1: 3"]);
-    expect(all.lines).toEqual(["idols v1: 1 idols of 1 rows", "items v1: 1 items of 1 rows", "skill-cards v1: 1 cards (1 ids) of 1 rows, 0 abilities of 0 rows", "support-cards v1: 3 cards of 3 rows, 0 unread"]);
+    expect(all.built.map((b) => `${b.format} v${b.formatVersion}: ${b.entries}`)).toEqual(["idols v1: 1", "items v1: 1", "skill-card-texts v1: 1", "skill-cards v1: 1", "support-cards v1: 3"]);
+    expect(all.lines).toEqual(["idols v1: 1 idols of 1 rows", "items v1: 1 items of 1 rows", "skill-card-texts v1: 1 cards, the same as skill-cards", "skill-cards v1: 1 cards (1 ids) of 1 rows, 0 abilities of 0 rows", "support-cards v1: 3 cards of 3 rows, 0 unread"]);
     expect(all.unread).toEqual([]);
+    // What is built can be published: the publication knows each format's check.
+    for (const b of all.built) expect(() => checkRelease(b.format, b.formatVersion, b.text)).not.toThrow();
+  });
+
+  test("gives the released cards' texts, and stops on one it cannot read", () => {
+    const s = sources();
+    const [first] = s.skillCardTables.cards;
+    if (first === undefined) throw new Error("the sources have a card");
+    s.skillCardTables.cards.push({ ...first, id: "p_card-01-act-3_900", viewStartTime: String(NOW + 1) });
+    const text = buildAll(s, NOW).built.find((b) => b.format === "skill-card-texts")?.text ?? "";
+    expect(JSON.parse(text)).toEqual({ formatVersion: 1, cards: [{ id: "p_card-01-act-1_002", upgrade: 0, stamina: 4, noDuplicates: false, lines: [{ bullet: false, pieces: ["パラメータ"] }] }] });
+    first.stamina = -1;
+    expect(() => buildAll(s, NOW)).toThrow("skill-card-texts v1: cards.0.stamina:");
   });
 
   test("gives the same text for the same tables, whatever the time, as long as nothing is released in between", () => {
@@ -52,7 +66,7 @@ describe("buildAll", () => {
     const all = buildAll(s, NOW);
     const text = all.built.find((b) => b.format === "support-cards")?.text ?? "";
     expect(parseSupportCards(JSON.parse(text)).cards.map((c) => c.id)).toEqual(["s_card-1-0001", "s_card-2-0001", "s_card-3-0001"]);
-    expect(all.lines[3]).toBe("support-cards v1: 3 cards of 4 rows, 0 unread");
+    expect(all.lines[4]).toBe("support-cards v1: 3 cards of 4 rows, 0 unread");
     expect(buildAll(s, NOW + 1).built.find((b) => b.format === "support-cards")?.entries).toBe(4);
   });
 

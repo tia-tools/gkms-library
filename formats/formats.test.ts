@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { parse as parseIdols } from "./idols.v1.ts";
 import { parse as parseItems } from "./items.v1.ts";
 import { parse as parseLatest } from "./latest.v1.ts";
+import { parse as parseLatestV2 } from "./latest.v2.ts";
+import { parse as parseSkillCardTexts } from "./skill-card-texts.v1.ts";
 import { parse as parseSkillCards } from "./skill-cards.v1.ts";
 import { parse as parseSupportCards } from "./support-cards.v1.ts";
 
@@ -51,6 +53,46 @@ describe("items v1", () => {
     expect(refusal(parseItems, { ...good, items: [{ ...item, cap: 0 }] })).toContain("items v1: items.0.cap:");
     const { originSupportCard: _dropped, ...withoutOrigin } = item;
     expect(refusal(parseItems, { ...good, items: [withoutOrigin] })).toContain("items v1: items.0.originSupportCard:");
+  });
+});
+
+describe("skill-card-texts v1", () => {
+  const card = { id: "p_card-01-men-1_005", upgrade: 2, stamina: 0, noDuplicates: false, lines: [{ bullet: true, pieces: ["元気", "+", "4"] }] };
+  const good = { formatVersion: 1, cards: [{ ...card, upgrade: 1 }, card] };
+  const withCard = (over: object) => ({ ...good, cards: [{ ...card, ...over }] });
+
+  test("accepts a card at several levels", () => {
+    expect<unknown>(parseSkillCardTexts(good)).toEqual(good);
+  });
+
+  test("refuses a level listed twice, an empty list, a text or a piece with nothing in it, a stamina below 0, an unknown key", () => {
+    expect(refusal(parseSkillCardTexts, { ...good, cards: [card, card] })).toBe("skill-card-texts v1: cards: a card id appears twice at one upgrade level");
+    expect(refusal(parseSkillCardTexts, { ...good, cards: [] })).toBe("skill-card-texts v1: cards: the list is empty");
+    expect(refusal(parseSkillCardTexts, withCard({ lines: [] }))).toContain("skill-card-texts v1: cards.0.lines:");
+    expect(refusal(parseSkillCardTexts, withCard({ lines: [{ bullet: true, pieces: [] }] }))).toContain("cards.0.lines.0.pieces:");
+    expect(refusal(parseSkillCardTexts, withCard({ lines: [{ bullet: true, pieces: ["元気", ""] }] }))).toContain("cards.0.lines.0.pieces.1:");
+    expect(refusal(parseSkillCardTexts, withCard({ stamina: -1 }))).toContain("cards.0.stamina:");
+    expect(refusal(parseSkillCardTexts, withCard({ cost: 3 }))).toContain("cards.0.cost:");
+  });
+});
+
+describe("latest v2", () => {
+  const sha256 = "43faaaa1".padEnd(64, "0");
+  const entry = (format: string) => ({ format, formatVersion: 1, release: "20261219T0108Z-43faaaa1", path: `data/${format}/v1/20261219T0108Z-43faaaa1.json`, sha256, entries: 3 });
+  const good = { pointerVersion: 2, files: [entry("idols"), entry("skill-card-texts"), entry("a-format-of-later")] };
+
+  test("accepts a format it has never heard of, which version 1 refuses", () => {
+    expect<unknown>(parseLatestV2(good)).toEqual(good);
+    expect(refusal(parseLatest, { ...good, pointerVersion: 1 })).toContain("latest v1: files.1.format:");
+  });
+
+  test("refuses what version 1 refuses: a path or a name that does not fit, a format listed twice, no release", () => {
+    expect(refusal(parseLatestV2, { ...good, files: [{ ...entry("idols"), path: "data/items/v1/x.json" }] })).toContain("the path is not data/<format>/v<version>/<release>.json");
+    expect(refusal(parseLatestV2, { ...good, files: [{ ...entry("idols"), sha256: "1".repeat(64) }] })).toContain("the release's name does not end with");
+    expect(refusal(parseLatestV2, { ...good, files: [entry("idols"), entry("idols")] })).toBe("latest v2: files.1: this format and version appear earlier in the list");
+    expect(refusal(parseLatestV2, { ...good, files: [] })).toBe("latest v2: files: the pointer names no release");
+    expect(refusal(parseLatestV2, { ...good, files: [entry("../idols")] })).toContain("a format's name is lowercase letters and hyphens");
+    expect(refusal(parseLatestV2, { ...good, pointerVersion: 1 })).toContain("latest v2: pointerVersion:");
   });
 });
 

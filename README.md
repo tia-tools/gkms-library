@@ -10,7 +10,8 @@ Everything is a plain file at the address, readable from any origin.
 
 | Path | What |
 | --- | --- |
-| `data/latest.v1.json` | The pointer: for each format, its newest release. The only file that changes under its name. |
+| `data/latest.v2.json` | The pointer: for each format, its newest release. Changes under its name, as no other file but `latest.v1.json` does. |
+| `data/latest.v1.json` | The pointer as it was before there were more than four formats. It names `idols`, `items`, `skill-cards` and `support-cards` only, for the apps that read it. |
 | `data/<format>/v<N>/<release>.json` | A release: one update's content. Never changes once published. |
 | `formats/<format>.v<N>.ts` | A format: the shape of a file, as a Valibot schema. Never changes once published. |
 | `img/w192/img_general_<assetId>_full.webp` | Support card art, 192 × 108. |
@@ -18,11 +19,12 @@ Everything is a plain file at the address, readable from any origin.
 | `img/w112/<asset>.webp`, `img/w112/<asset>-<idol id>.webp` | Skill card icon, 112 × 112; one per idol where the card is drawn differently for each. |
 | `img/w112/img_sd_<idol id>_face-00.webp` | An idol's face, 112 × 112. |
 
-The four data formats, each at version 1:
+The five data formats, each at version 1:
 
 - **`idols`**: the playable idols, in the game's order.
 - **`support-cards`**: every support card, with the effects that raise Vocal, Dance or Visual read into a structure (what kind, on which trigger), and the list of effects that could not be read.
 - **`skill-cards`**: every skill card at every upgrade level, and every memory ability.
+- **`skill-card-texts`**: what each of those skill cards does at each level, as the game writes it: the text in pieces, the stamina it costs, and whether a deck may hold it twice (重複不可).
 - **`items`**: every P-item, as plain facts.
 
 A release is named by the UTC minute it was made and the first 8 hex digits of its SHA-256, such as `20261113T0226Z-0513c9bc`. A release is made only when the content changed.
@@ -33,7 +35,7 @@ An image is published only for a thing the data names, so nothing unreleased app
 
 Fetch the pointer, then the release it names:
 
-    const pointer = await (await fetch("https://gkms-library.tia.run/data/latest.v1.json")).json();
+    const pointer = await (await fetch("https://gkms-library.tia.run/data/latest.v2.json")).json();
     const entry = pointer.files.find((f) => f.format === "idols" && f.formatVersion === 1);
     const data = await (await fetch(`https://gkms-library.tia.run/${entry.path}`)).json();
 
@@ -48,7 +50,7 @@ An image a release names may be missing for a while: the game sometimes lists a 
 Bun 1.4.3 for the data, Python with uv for the images.
 
     bun install
-    bun run generate                    # the four data files, as releases with a pointer, into out/site/
+    bun run generate                    # the five data files, as releases with the pointers, into out/site/
     bun run compare --site out/site     # against what gakumas-supportcards publishes; exits 1 on an unexpected difference
     bun test && bun run type-check && bun run lint
 
@@ -63,7 +65,7 @@ Bun 1.4.3 for the data, Python with uv for the images.
     bun run daily --dry-run             # the whole unattended run, uploading nothing
     bun run sync-masters -- --dest <directory> [--only <regular expression>]
 
-`bun run daily` is what `.github/workflows/update.yml` runs at 11:50 and 20:50 Japan time: generate, the images, the publication, the comparison. Everything is built and checked before the first upload, the data goes out only when its images are stored, and the pointer moves last, so a run that fails leaves the last good releases in place. The workflow file is on `develop`; the code it runs is `main`.
+`bun run daily` is what `.github/workflows/update.yml` runs at 11:50 and 20:50 Japan time: generate, the images, the publication, the comparison. Everything is built and checked before the first upload, the data goes out only when its images are stored, and the pointers move last, so a run that fails leaves the last good releases in place. The workflow file is on `develop`; the code it runs is `main`.
 
 `.github/workflows/cloudflare-token.yml` checks every Monday at 09:17 Japan time that the Cloudflare token those uploads use is not about to expire. It posts to Discord through nudge: a warning every week from 30 days before the expiry date, a failed run if Cloudflare refuses the token, and otherwise one OK line in the first week of each month.
 

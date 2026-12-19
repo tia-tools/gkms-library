@@ -1,5 +1,5 @@
 /**
- * Builds the four data files from the game's tables and checks each against its format. Pure:
+ * Builds the five data files from the game's tables and checks each against its format. Pure:
  * tables and the clock are passed in. Throws before anything is returned when a builder cannot
  * represent a row or a file fails its format, so such a run writes nothing
  * (docs/plans/EXECPLAN_LIBRARY_ALONE.md, L22).
@@ -7,6 +7,7 @@
 
 import { parse as parseIdols, type IdolsFile } from "../formats/idols.v1.ts";
 import { parse as parseItems, type ItemsFile } from "../formats/items.v1.ts";
+import { parse as parseSkillCardTexts, type SkillCardTextsFile } from "../formats/skill-card-texts.v1.ts";
 import { parse as parseSkillCards, type SkillCardsFile } from "../formats/skill-cards.v1.ts";
 import { parse as parseSupportCards, type SupportCardsFile } from "../formats/support-cards.v1.ts";
 import { buildIdols } from "./idols/build.ts";
@@ -14,6 +15,7 @@ import { buildItems } from "./items/build.ts";
 import { type Built, fileText } from "./release.ts";
 import { isReleased } from "./released.ts";
 import { buildMemoryAbilities, buildSkillCards } from "./skill-cards/build.ts";
+import { buildSkillCardTexts } from "./skill-cards/texts.ts";
 import { buildCards, buildLevelLimits } from "./support-cards/build.ts";
 import type { RawItemFacts, SkillCardTables, Tables } from "./tables.ts";
 
@@ -52,22 +54,26 @@ export function buildAll(sources: Sources, now: number): BuiltAll {
   const itemsFile: ItemsFile = { formatVersion: 1, items: buildItems(sources.itemFacts, now) };
   const support = supportCards(sources.tables, now);
   const skill = skillCards(sources, now);
+  const textsFile: SkillCardTextsFile = { formatVersion: 1, cards: buildSkillCardTexts(skill.file.cards, sources.skillCardTables.cards) };
   // Each file is checked as it will be read: from its text, by its format.
-  const texts = { idols: fileText(idolsFile), items: fileText(itemsFile), support: fileText(support.file), skill: fileText(skill.file) };
+  const texts = { idols: fileText(idolsFile), items: fileText(itemsFile), support: fileText(support.file), skill: fileText(skill.file), cardTexts: fileText(textsFile) };
   parseIdols(JSON.parse(texts.idols));
   parseItems(JSON.parse(texts.items));
   parseSupportCards(JSON.parse(texts.support));
   parseSkillCards(JSON.parse(texts.skill));
+  parseSkillCardTexts(JSON.parse(texts.cardTexts));
   return {
     built: [
       { format: "idols", formatVersion: 1, text: texts.idols, entries: idolsFile.idols.length },
       { format: "items", formatVersion: 1, text: texts.items, entries: itemsFile.items.length },
+      { format: "skill-card-texts", formatVersion: 1, text: texts.cardTexts, entries: textsFile.cards.length },
       { format: "skill-cards", formatVersion: 1, text: texts.skill, entries: skill.file.cards.length },
       { format: "support-cards", formatVersion: 1, text: texts.support, entries: support.file.cards.length },
     ],
     lines: [
       `idols v1: ${idolsFile.idols.length} idols of ${sources.skillCardTables.characters.length} rows`,
       `items v1: ${itemsFile.items.length} items of ${sources.itemFacts.length} rows`,
+      `skill-card-texts v1: ${textsFile.cards.length} cards, the same as skill-cards`,
       skill.line,
       support.line,
     ],

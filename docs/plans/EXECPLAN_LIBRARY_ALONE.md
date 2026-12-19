@@ -105,6 +105,12 @@ Each milestone is one issue and one branch, merged through a pull request into `
 - Observation: the address sometimes leaves one of a run's HEADs unanswered, and before #35 that one HEAD stopped the whole run at "upload images" even with nothing to upload: once a connection closed without a response, once a 429 Too Many Requests. Each run sends about 6,000 HEADs (3,091 images, asked by `extract.py` and again by `upload.py`), 16 at a time; 2 of the 10 scheduled runs from 2026-11-24 to 2026-11-28 failed this way.
   Evidence: runs 45492372070 (2026-11-24, `http.client.RemoteDisconnected`) and 46137381036 (2026-11-28, `HTTP Error 429`), both raised from `images/stored.py`. Consequence: `stored.py` asks such a question again after 5 and then 20 seconds, stretched to a `Retry-After` of at most 60, before raising (#35); L21's rule that only 200 and 404 are answers stands, and any other status still raises at once.
 
+- Observation: in mid-December 2026 the game gave every support card's event card (60 of them) the search tag `support-unique`, which had been empty before. `buildSkillCards` stops on a tag it does not know, so from then on no run published anything; the fix is read as the format's "none", neither a starter nor a P-idol's card (#46). The runs had been marked failed since 2026-11-27 for another reason, the comparison's difference that #34 settles, which is on `develop` and not yet on `main`; those runs still published.
+  Evidence: `p_card-00-sup-2_025 level 0: unknown search tag "support-unique"` in the logs of the runs from 2026-12-15 on, reproduced from a fresh copy of the tables on 2026-12-19.
+
+- Observation: a skill card's text alone does not say what a higher level changes. Of the cards a deck may hold twice, 145 rows at level 2 or 3 have the same text as level 1 and differ only in stamina (愛嬌 costs 4, 3 and 2 at `+`, `++` and `+++`). The stamina paid past 元気 is always the text's first line (228 rows of 228), the other stamina never.
+  Evidence: counted over the 1,873 rows of `ProduceCard` fetched on 2026-12-19.
+
 ## Decision Log
 
 The decisions are numbered L1, L2, … Decisions that outlive this plan are also ADRs under `docs/adr/`; the ADR is the durable record.
@@ -260,6 +266,18 @@ The decisions are numbered L1, L2, … Decisions that outlive this plan are also
 - Decision: L38 — the unattended run uploads through R2's S3-compatible API with the key pair of a token limited to the two buckets (secrets `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), not through Wrangler; this narrows the token of L37 back to what L27 wanted (#26). `src/r2.ts` is the one way into a bucket for both sides: with the pair set it signs each request itself with AWS Signature Version 4 (`src/sigv4.ts`, tested against AWS's two published S3 examples), and otherwise runs Wrangler with a person's login, which stays the local way. The image side calls it as `bun src/r2-object.ts put|get`, so a fresh runner no longer starts a download of Wrangler per upload thread, which raced (#23). A half-set pair is an error, never a quiet fall back to Wrangler.
   Rationale: Cloudflare's main API, which Wrangler calls, refuses a token limited to buckets (Surprises & Discoveries, 2026-11-16), and the S3 API is the only one that accepts it. Bun's own S3 client cannot store a Cache-Control with an object, and every object here needs one, so the signing is written here instead; aws4fetch or the AWS command line would have been a new dependency, or one that depends on the runner's image. The secret is not derived from the token's value: Cloudflare documents that derivation only for tokens made through its user-token API, while R2's token page shows the pair for any token it makes.
   Date/Author: 2026-11-16, agent, carrying out the user's answer C to job #25.
+
+- Decision: L40 — a fifth format, `skill-card-texts` version 1, says what each skill card does at each level: its text, its stamina and its 重複不可 flag, for the same rows as `skill-cards`. The text is a list of lines, each a list of the game's own pieces, not one string; `<nobr>` marks and the empty places for customizations are left out, and the builder stops on any other mark, on an empty piece of a kind it does not know, and on a level the table lists twice. (L39 is on the branch of #40.)
+  Rationale: gkms-tops shows the text at the level a duplicated card is raised to, with what changed marked, and numbers are pieces of their own. Without the stamina, 145 of those rows would look unchanged.
+  Date/Author: 2026-12-19, agent, for #46.
+
+- Decision: L41 — a second pointer, `data/latest.v2.json`, names every format; `data/latest.v1.json` is written from it and names only the four formats it can. The next pointer is worked out from version 2, or from version 1 at a site that has no other. Version 2 is uploaded first, so an upload that stops between the two is finished by the next run, with no second release of the same content. Until then, or while a browser still keeps one of them (five minutes), the two can name different releases; each release they name is there and whole, and an app reads one pointer, never both.
+  Rationale: version 1 takes a closed list of names, so naming a fifth format there would make every app that reads it refuse the whole pointer. ADR 0004 has an addendum.
+  Date/Author: 2026-12-19, agent, for #46.
+
+- Decision: L42 — the larger P-item icon #46 also asked for is not made.
+  Rationale: gkms-tops now uses gakumas-tools' pictures, and no other app asked for it.
+  Date/Author: 2026-12-19, agent; the change of pictures was the user's.
 
 ## Outcomes & Retrospective
 
@@ -620,3 +638,5 @@ Revision note, 2026-11-16 (#5, the token proven): Progress records the run that 
 Revision note, 2026-11-16 (#26, #23, after a Codex review of the branch): decision L38 records how the uploads reach the two buckets with a token limited to them. The review found the signing correct for every key the library writes, and the order and retries unchanged; its one finding was fixed: a failed request logged R2's error body, which can carry the access key id, and an exception's message, which can name the account's endpoint, and now logs only the status and R2's error code. Before the merge, the user made the two-bucket token on R2's own page, stored its key pair as the secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, and from their own terminal read one master (`img_sd_hkne_face-00.webp`) through `bun src/r2-object.ts get` and wrote the same bytes back through `put`, both exiting 0 (job #27): the signing works against R2 with that token, for reading and for writing.
 
 Revision note, 2026-11-29 (#35): Surprises & Discoveries records the HEADs the address leaves unanswered, and that the image check now asks them again before it stops the run.
+
+Revision note, 2026-12-19 (#46): decisions L40 to L42 add the skill cards' texts and the second pointer, for gkms-tops. Surprises & Discoveries records the search tag that stopped the runs from publishing.

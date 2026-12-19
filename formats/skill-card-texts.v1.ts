@@ -24,9 +24,9 @@ export const TextLine = v.strictObject({
   bullet: v.boolean(),
   /**
    * The line's pieces in order, to be joined without a space. The game's no-line-break marks
-   * (`<nobr>`) are left out. A piece is never empty, and a line has at least one.
+   * (`<nobr>`) are left out. A piece is never empty and holds no line break, and a line has at least one.
    */
-  pieces: v.pipe(v.array(v.pipe(v.string(), v.minLength(1))), v.minLength(1)),
+  pieces: v.pipe(v.array(v.pipe(v.string(), v.regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u, "a piece is empty or holds a line break or another control character"))), v.minLength(1)),
 });
 export type TextLine = v.InferOutput<typeof TextLine>;
 

@@ -70,7 +70,7 @@ describe("skill-card-texts v1", () => {
     expect(refusal(parseSkillCardTexts, { ...good, cards: [] })).toBe("skill-card-texts v1: cards: the list is empty");
     expect(refusal(parseSkillCardTexts, withCard({ lines: [] }))).toContain("skill-card-texts v1: cards.0.lines:");
     expect(refusal(parseSkillCardTexts, withCard({ lines: [{ bullet: true, pieces: [] }] }))).toContain("cards.0.lines.0.pieces:");
-    expect(refusal(parseSkillCardTexts, withCard({ lines: [{ bullet: true, pieces: ["元気", ""] }] }))).toContain("cards.0.lines.0.pieces.1:");
+    for (const bad of ["", "a\nb", "a\rb", "a\u2028b", "a\u2029b"]) expect(refusal(parseSkillCardTexts, withCard({ lines: [{ bullet: true, pieces: ["元気", bad] }] }))).toContain("cards.0.lines.0.pieces.1: a piece is empty or holds a line break");
     expect(refusal(parseSkillCardTexts, withCard({ stamina: -1 }))).toContain("cards.0.stamina:");
     expect(refusal(parseSkillCardTexts, withCard({ cost: 3 }))).toContain("cards.0.cost:");
   });

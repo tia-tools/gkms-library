@@ -31,7 +31,12 @@ describe("textLines", () => {
     expect(() => textLines([word("元気"), DOT, word("好調")], "card 1")).toThrow("card 1: a ・ in the middle of a line: 元気");
     expect(() => textLines([DOT, DOT, word("好調")], "card 1")).toThrow("card 1: a ・ in the middle of a line");
     expect(() => textLines([DOT, PLACE, END, DOT, word("好調")], "card 1")).toThrow("card 1: a ・ with nothing after it");
-    for (const text of ["<b>元気</b>", "元気\\n", "a\nb"]) expect(() => textLines([piece(text)], "card 1")).toThrow("card 1: its text has a mark that is not <nobr>");
+    for (const text of ["<b>元気</b>", "元気\\n", "a\nb", "a\rb", "a\u2028b"]) expect(() => textLines([piece(text)], "card 1")).toThrow("card 1: its text has a mark that is not <nobr>");
+  });
+
+  test("stops on a ・ with a text of its own, and on an empty piece of a kind it does not know", () => {
+    expect(() => textLines([{ ...DOT, text: "元気" }], "card 1")).toThrow('card 1: a ・ with a text of its own: "元気"');
+    for (const unknown of [piece("", "ProduceDescriptionType_Exam", "Label_New"), piece("", "ProduceDescriptionType_New"), piece("", "ProduceDescriptionType_PlainText", "Label_X")]) expect(() => textLines([word("元気"), unknown], "card 1")).toThrow("card 1: an empty piece of its text of an unknown kind");
   });
 
   test("stops on a piece without its text, type or target", () => {
@@ -76,6 +81,14 @@ describe("buildSkillCardTexts", () => {
   test("stops on a card with no row, and on one with no text", () => {
     expect(() => buildSkillCardTexts([{ id: "a", upgrade: 1 }], [row("a", 0)])).toThrow("a level 1: not a ProduceCard row");
     expect(() => buildSkillCardTexts([{ id: "a", upgrade: 0 }], [row("a", 0, { produceDescriptions: [PLACE] })])).toThrow("a level 0: no text");
+  });
+
+  test("stops on a level listed twice, as when an unreleased row repeats a released one", () => {
+    expect(() => buildSkillCardTexts([{ id: "a", upgrade: 0 }], [row("a", 0), row("a", 0, { viewStartTime: "9", produceDescriptions: [word("未来")] })])).toThrow("ProduceCard a level 0 appears twice");
+  });
+
+  test("stops on a direct stamina cost that is no whole number, even one the text repeats", () => {
+    for (const forceStamina of [-1, 1.5]) expect(() => buildSkillCardTexts([{ id: "a", upgrade: 0 }], [row("a", 0, { forceStamina, produceDescriptions: [word("体力消費"), number(String(forceStamina))] })])).toThrow(`a level 0: costs ${forceStamina} stamina directly`);
   });
 
   test("stops when stamina is paid directly and the text does not say so first", () => {

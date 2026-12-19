@@ -47,11 +47,16 @@ export async function readPointer(site: string): Promise<Latest | null> {
 /** A file's text: indented, since a person opens a pointer. */
 const indented = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
-/** Both pointer files of one pointer, by path: version 1 names only the formats it can, or is left out when there is none. */
+/**
+ * Both pointer files of one pointer, by path, in the order they are uploaded. Version 2 is first
+ * because the next run works from it: should the upload stop between the two, that run finds the
+ * releases already named, and only moves version 1. Version 1 names only the formats it can, or is
+ * left out when there is none.
+ */
 export function pointerFiles(pointer: Latest): Map<string, string> {
   const names: readonly string[] = FORMATS;
   const old = pointer.files.filter((file) => names.includes(file.format));
-  const files = new Map<string, string>();
+  const files = new Map([[POINTER_PATH, indented(pointer)]]);
   if (old.length > 0) files.set(POINTER_V1_PATH, indented(parseLatestV1({ pointerVersion: 1, files: old })));
-  return files.set(POINTER_PATH, indented(pointer));
+  return files;
 }

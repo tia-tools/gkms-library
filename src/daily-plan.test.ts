@@ -91,6 +91,7 @@ group("the report", () => {
     const r = report({ failedStep: "extract images", unexpected: null });
     expect(describe(r).title).toBe('Library update: failed at "extract images"');
     expect(describe(r).body.split("\n")[0]).toBe('The step "extract images" failed; the pointer still names the last good releases.');
+    expect(describe(report({ failedStep: "publish" })).body.split("\n")[0]).toBe('The step "publish" failed; the pointers may already name the new releases, and the next run finishes what is left.');
     expect(describe(r).body).toContain("Comparison with gakumas-supportcards: not run.");
     expect(failed(r)).toBe(true);
   });

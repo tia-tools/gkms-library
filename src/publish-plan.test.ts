@@ -19,7 +19,7 @@ const keys = (held?: Record<string, string | null>): string[] => planPublication
 
 describe("planPublication", () => {
   test("uploads the format files, then the releases, then the two pointers last", () => {
-    expect(publicationKeys(pointer, FORMAT_FILES)).toEqual(["formats/idols.v1.ts", "formats/items.v1.ts", idolsPath ?? "", itemsPath ?? "", "data/latest.v1.json", "data/latest.v2.json"]);
+    expect(publicationKeys(pointer, FORMAT_FILES)).toEqual(["formats/idols.v1.ts", "formats/items.v1.ts", idolsPath ?? "", itemsPath ?? "", "data/latest.v2.json", "data/latest.v1.json"]);
     expect(keys()).toEqual(publicationKeys(pointer, FORMAT_FILES));
   });
 
@@ -27,18 +27,23 @@ describe("planPublication", () => {
     const uploads = planPublication({ pointer, formatFiles: FORMAT_FILES, local, remote: remote() });
     expect(uploads[0]).toEqual({ key: "formats/idols.v1.ts", contentType: "text/plain; charset=utf-8", cacheControl: IMMUTABLE });
     expect(uploads[2]).toEqual({ key: idolsPath ?? "", contentType: "application/json", cacheControl: IMMUTABLE });
-    for (const [i, key] of ["data/latest.v1.json", "data/latest.v2.json"].entries()) expect(uploads[4 + i]).toEqual({ key, contentType: "application/json", cacheControl: POINTER_CACHE_CONTROL });
+    for (const [i, key] of ["data/latest.v2.json", "data/latest.v1.json"].entries()) expect(uploads[4 + i]).toEqual({ key, contentType: "application/json", cacheControl: POINTER_CACHE_CONTROL });
     expect(IMMUTABLE).toBe("public, max-age=31536000, immutable");
     expect(POINTER_CACHE_CONTROL).toBe("public, max-age=300");
   });
 
   test("skips what the address already holds with the same text; nothing to do when all of it is there", () => {
-    expect(keys({ "formats/idols.v1.ts": "schema idols", [idolsPath ?? ""]: "IDOLS" })).toEqual(["formats/items.v1.ts", itemsPath ?? "", "data/latest.v1.json", "data/latest.v2.json"]);
+    expect(keys({ "formats/idols.v1.ts": "schema idols", [idolsPath ?? ""]: "IDOLS" })).toEqual(["formats/items.v1.ts", itemsPath ?? "", "data/latest.v2.json", "data/latest.v1.json"]);
     expect(keys(LOCAL)).toEqual([]);
   });
 
   test("replaces a pointer when the address holds another one", () => {
-    for (const key of ["data/latest.v1.json", "data/latest.v2.json"]) expect(keys({ ...LOCAL, [key]: "an older pointer" })).toEqual([key]);
+    for (const key of ["data/latest.v2.json", "data/latest.v1.json"]) expect(keys({ ...LOCAL, [key]: "an older pointer" })).toEqual([key]);
+  });
+
+  test("after an upload that stopped between the two pointers, only version 1 is left to do", () => {
+    const newer = Object.fromEntries(Object.entries(LOCAL).filter(([key]) => key !== "data/latest.v1.json"));
+    expect(keys({ ...newer, "data/latest.v1.json": "an older pointer" })).toEqual(["data/latest.v1.json"]);
   });
 
   test("never replaces a published format file or release: other text under the same name stops it before any upload", () => {

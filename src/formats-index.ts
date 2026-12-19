@@ -7,17 +7,18 @@ import { parse as parseSkillCards } from "../formats/skill-cards.v1.ts";
 import { parse as parseSupportCards } from "../formats/support-cards.v1.ts";
 import type { FormatName } from "./release.ts";
 
-const CHECKS: Readonly<Record<string, (data: unknown) => unknown>> = {
+const CHECKS: Readonly<Record<`${FormatName} v1`, (data: unknown) => unknown>> = {
   "idols v1": parseIdols,
   "items v1": parseItems,
   "skill-card-texts v1": parseSkillCardTexts,
   "skill-cards v1": parseSkillCards,
   "support-cards v1": parseSupportCards,
 };
+const CHECK_BY_NAME = new Map(Object.entries(CHECKS));
 
 /** Checks `text` as a release of `format` at `formatVersion`; throws naming the bad value, or the format it does not know. */
-export function checkRelease(format: FormatName, formatVersion: number, text: string): void {
-  const check = CHECKS[`${format} v${formatVersion}`];
+export function checkRelease(format: string, formatVersion: number, text: string): void {
+  const check = CHECK_BY_NAME.get(`${format} v${formatVersion}`);
   if (check === undefined) throw new Error(`no check for ${format} v${formatVersion}`);
   check(JSON.parse(text));
 }

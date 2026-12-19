@@ -12,13 +12,14 @@
 # setup, that one command and the report, so that almost nothing here can disagree with `main`.
 # Nothing is committed: what is released is recorded at the address itself, in the pointer.
 #
-# The last job, notify, posts to the owner's Discord through Nudge (github.com/Taka499/nudge; an
+# The job notify posts to the owner's Discord through Nudge (github.com/Taka499/nudge; an
 # OIDC token, no stored secret) when the run failed or was cancelled, when the comparison found an
 # unexpected difference (which fails the run after its publication), when anything was published,
 # when the run was started by hand, and on Monday mornings regardless: this run commits nothing, so
-# GitHub will disable its schedule after 60 days without other activity in the repository, and a
-# Monday without that message is how a stopped schedule is noticed. It is a job of its own so that
-# it is the only one that can mint an OIDC token, and the only one without the Cloudflare token.
+# GitHub may disable its schedule after 60 days without other activity in the repository. The job
+# keep-alive is there to prevent that, and a Monday without the message is how a stopped schedule is
+# noticed all the same. notify is a job of its own so that it is the only one that can mint an OIDC
+# token, and it never sees the Cloudflare token.
 name: Update
 
 on:
@@ -122,3 +123,16 @@ jobs:
           endpoint: https://nudge.tia.run
           title: "${{ needs.update.outputs.title || 'Library update' }} (run ${{ needs.update.result }})"
           body: ${{ needs.update.outputs.body || 'The run left no description.' }}
+
+  # GitHub disables a public repository's schedules after 60 days without activity, so every run
+  # re-enables this workflow (Taka499/nudge, docs/plans/EXECPLAN_NUDGE.md decision A31). It names
+  # only its own file: a workflow a person disabled does not run, so this never undoes that.
+  keep-alive:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable"

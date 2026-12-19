@@ -118,11 +118,11 @@ function wordsOf(raw: readonly unknown[], what: string, where: string): Piece[] 
 function placesIn({ pieces, grow, find, where }: Change, effects: readonly string[], name: string): ReadonlySet<Piece> {
   const isOfKind = isOf(effects, find);
   const starts = [0, ...pieces.flatMap((piece, i) => (isDot(piece) ? [i] : []))];
-  const lines = starts.map((start, i) => pieces.slice(start, starts[i + 1]).filter((piece) => !isDot(piece) && !isEnd(piece) && isOfKind(piece))).filter((words) => words.length > 0);
+  const lines = starts.map((start, i) => pieces.slice(start, starts[i + 1]).filter((piece) => !isEnd(piece) && isOfKind(piece))).filter((line) => line.length > 0);
   if (lines.length === 0) throw new Error(`${where}: ${grow.id} finds no effect to change`);
   return new Set(
-    lines.map((words) => {
-      const [found, ...others] = words.filter(place(name));
+    lines.map((line) => {
+      const [found, ...others] = line.filter(place(name));
       if (found === undefined || others.length > 0) throw new Error(`${where}: ${grow.id} does not find one ${name} in each line it changes`);
       return found;
     }),
@@ -148,8 +148,10 @@ function changeEffect(change: Change): Piece[] {
   const [target, ...others] = grow.targetPlayProduceExamEffectIds;
   const isTarget = (piece: Piece): boolean => piece["originProduceExamEffectId"] === target;
   if (target === undefined || others.length > 0 || pieces.filter((piece) => isTarget(piece) && isDot(piece)).length !== 1) throw new Error(`${where}: ${grow.id} does not change one line`);
-  // The line keeps its ・ and its condition, which are before the words, and its end.
-  return swap(pieces, (piece) => isTarget(piece) && !isDot(piece) && !isEnd(piece), newLine(change).slice(1), `${where}: ${target} has no words to change`);
+  const [dot, ...words] = newLine(change);
+  // The line keeps its condition, which is before the words, and its end; its ・ names the new effect.
+  const marked = pieces.map((piece) => (isTarget(piece) && isDot(piece) ? (dot ?? piece) : piece));
+  return swap(marked, (piece) => isTarget(piece) && !isDot(piece) && !isEnd(piece), words, `${where}: ${target} has no words to change`);
 }
 
 /** Swaps a condition's words: for playing the card, or for one effect, which can also lose it. */

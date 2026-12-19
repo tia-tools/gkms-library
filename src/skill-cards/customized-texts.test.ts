@@ -90,7 +90,10 @@ describe("a number", () => {
     expect(() => one(card([...LESSON, ...bare, ...TAIL]), grow("LessonCountAdd", { value: 1 }))).toThrow("does not find one LessonCountAdd in each line it changes");
     const twice = line("lesson", [...gain("lesson", "パラメータ", 9), ...gain("lesson", "と", 3)]);
     expect(() => one(card([...twice, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
-    // A line is the effect's by its words, whatever its ・ is marked with.
+    expect(() => one(card([...twice, ...bare, ...TAIL]), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");
+    // A line is the effect's if its ・ or its words say so.
+    const wordless = line("lesson-if", [plain("パラメータ+15")]);
+    for (const kind of ["LessonAdd", "LessonCountAdd"]) expect(() => one(card([...LESSON, ...wordless, ...TAIL]), grow(kind, { value: 1 }))).toThrow("in each line it changes");
     const unmarked = (words: Raw[]) => card([...LESSON, DOT, ...words, END, ...TAIL]);
     expect(one(unmarked(gain("lesson-if", "パラメータ", 15)), grow("LessonAdd", { value: 6 }))).toBe("4 / ・パラメータ+15 / ・パラメータ+21 / レッスン中1回");
     expect(() => one(unmarked(of("lesson-if", [plain("パラメータ+15")])), grow("LessonAdd", { value: 6 }))).toThrow("does not find one EffectValue1");

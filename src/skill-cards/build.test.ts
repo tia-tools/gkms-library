@@ -59,7 +59,7 @@ function fixture(): { tables: SkillCardTables; skills: RawProduceSkill[] } {
       card("p_card-00-men-0_003", 1, { searchTag: "starter", planType: "ProducePlanType_Common", rarity: "ProduceCardRarity_N" }),
       card("p_card-00-act-0_002", 0, { searchTag: "starter", planType: "ProducePlanType_Common" }),
       card("p_card-01-ido-3_001", 0, { searchTag: "idol-unique", originIdolCardId: "i_card-hski-3-000" }),
-      card("p_card-01-sup-3_001", 0, { originSupportCardId: "s_card-3-0001" }),
+      card("p_card-01-sup-3_001", 0, { searchTag: "support-unique", originSupportCardId: "s_card-3-0001" }),
       card("p_card-00-acc-0_002", 0, { category: "ProduceCardCategory_Trouble", planType: "ProducePlanType_Common" }),
       card("p_card-01-act-100_003", 0, { rarity: "ProduceCardRarity_Legend" }),
       card("p_card-01-act-3_900", 0, { viewStartTime: String(NOW + 1) }),

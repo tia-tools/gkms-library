@@ -3,6 +3,7 @@ import { parse as parseIdols } from "./idols.v1.ts";
 import { parse as parseItems } from "./items.v1.ts";
 import { parse as parseLatest } from "./latest.v1.ts";
 import { parse as parseLatestV2 } from "./latest.v2.ts";
+import { parse as parseCustomizedTexts } from "./skill-card-customized-texts.v1.ts";
 import { parse as parseSkillCardTexts } from "./skill-card-texts.v1.ts";
 import { parse as parseSkillCards } from "./skill-cards.v1.ts";
 import { parse as parseSupportCards } from "./support-cards.v1.ts";
@@ -53,6 +54,36 @@ describe("items v1", () => {
     expect(refusal(parseItems, { ...good, items: [{ ...item, cap: 0 }] })).toContain("items v1: items.0.cap:");
     const { originSupportCard: _dropped, ...withoutOrigin } = item;
     expect(refusal(parseItems, { ...good, items: [withoutOrigin] })).toContain("items v1: items.0.originSupportCard:");
+  });
+});
+
+describe("skill-card-customized-texts v1", () => {
+  const text = (...steps: number[]) => ({ steps, stamina: 4, lines: [{ bullet: true, pieces: ["元気", "+", "4"] }] });
+  const card = { id: "p_card-01-men-1_005", upgrade: 1, kinds: [{ id: "a", last: 2 }, { id: "b", last: 1 }], texts: [text(0, 1), text(1, 0), text(1, 1), text(2, 0), text(2, 1)] };
+  const good = { formatVersion: 1, cards: [card, { ...card, upgrade: 2 }] };
+  const withCard = (over: object) => ({ ...good, cards: [{ ...card, ...over }] });
+  const said = (over: object): string => refusal(parseCustomizedTexts, withCard(over));
+
+  test("accepts a card with every combination of its kinds' steps but none", () => {
+    expect<unknown>(parseCustomizedTexts(good)).toEqual(good);
+  });
+
+  test("refuses a combination that is missing, there twice, or not one of the card's kinds", () => {
+    expect(said({ texts: card.texts.slice(1) })).toBe("skill-card-customized-texts v1: cards.0: a combination of steps is missing");
+    expect(said({ texts: [...card.texts.slice(1), text(2, 1)] })).toBe("skill-card-customized-texts v1: cards.0: a combination of steps appears twice");
+    for (const bad of [text(0, 0), text(3, 0), text(1), text(1, 1, 1)]) expect(said({ texts: [...card.texts.slice(1), bad] })).toContain("a text's steps are not steps of the card's kinds");
+  });
+
+  test("refuses a kind or a level listed twice, a card with no kind, an empty list, a line or stamina the game would not write", () => {
+    expect(said({ kinds: [{ id: "a", last: 2 }, { id: "a", last: 1 }] })).toContain("a customization kind appears twice");
+    expect(refusal(parseCustomizedTexts, { ...good, cards: [card, card] })).toBe("skill-card-customized-texts v1: cards: a card id appears twice at one upgrade level");
+    expect(said({ kinds: [], texts: [] })).toContain("cards.0.kinds:");
+    expect(refusal(parseCustomizedTexts, { ...good, cards: [] })).toBe("skill-card-customized-texts v1: cards: the list is empty");
+    const only = { kinds: [{ id: "a", last: 1 }] };
+    expect(said({ ...only, texts: [{ ...text(1), lines: [] }] })).toContain("cards.0.texts.0.lines:");
+    expect(said({ ...only, texts: [{ ...text(1), lines: [{ bullet: false, pieces: ["a\nb"] }] }] })).toContain("holds a line break");
+    expect(said({ ...only, texts: [{ ...text(1), stamina: -1 }] })).toContain("cards.0.texts.0.stamina:");
+    expect(said({ extra: 1 })).toContain("cards.0.extra:");
   });
 });
 

@@ -106,6 +106,8 @@ export function describe(report: Report): { title: string; body: string } {
     `Images: ${report.images.extracted} extracted, ${report.images.uploaded} uploaded${report.images.notOffered.length > 0 ? `, ${report.images.notOffered.length} not offered by the game yet (${report.images.notOffered.slice(0, 3).join(", ")}${report.images.notOffered.length > 3 ? ", …" : ""})` : ""}.`,
     report.unexpected === null ? "Comparison with gakumas-supportcards: not run." : report.unexpected.length === 0 ? "Comparison with gakumas-supportcards: no unexpected difference." : `Comparison with gakumas-supportcards: ${report.unexpected.join("; ")}`,
   ];
-  if (report.failedStep !== null) lines.unshift(`The step "${report.failedStep}" failed; the pointer still names the last good releases.`);
+  // The publication moves the pointers one after the other and then reads them back, so it can fail with one or both moved.
+  const state = report.failedStep === "publish" ? "the pointers may already name the new releases, and the next run finishes what is left" : "the pointer still names the last good releases";
+  if (report.failedStep !== null) lines.unshift(`The step "${report.failedStep}" failed; ${state}.`);
   return { title: `Library update: ${what}${difference}`, body: lines.join("\n") };
 }

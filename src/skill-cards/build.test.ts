@@ -23,6 +23,10 @@ function card(id: string, upgradeCount: number, over: Partial<RawProduceCard> = 
     maxCustomizeCount: 0,
     viewStartTime: "0",
     order: `2${id.slice(-3)}000`,
+    stamina: 0,
+    forceStamina: 0,
+    noDeckDuplication: false,
+    produceDescriptions: [],
     ...over,
   };
 }
@@ -60,6 +64,7 @@ function fixture(): { tables: SkillCardTables; skills: RawProduceSkill[] } {
       card("p_card-00-act-0_002", 0, { searchTag: "starter", planType: "ProducePlanType_Common" }),
       card("p_card-01-ido-3_001", 0, { searchTag: "idol-unique", originIdolCardId: "i_card-hski-3-000" }),
       card("p_card-01-sup-3_001", 0, { originSupportCardId: "s_card-3-0001" }),
+      card("p_card-01-sup-3_002", 0, { searchTag: "support-unique", originSupportCardId: "s_card-3-0002" }),
       card("p_card-00-acc-0_002", 0, { category: "ProduceCardCategory_Trouble", planType: "ProducePlanType_Common" }),
       card("p_card-01-act-100_003", 0, { rarity: "ProduceCardRarity_Legend" }),
       card("p_card-01-act-3_900", 0, { viewStartTime: String(NOW + 1) }),
@@ -70,10 +75,14 @@ function fixture(): { tables: SkillCardTables; skills: RawProduceSkill[] } {
       step("k-generic", 1, "", "g-lesson"),
     ],
     growEffects: [
-      { id: "g-lesson", effectType: "ProduceCardGrowEffectType_LessonAdd" },
-      { id: "g-effect", effectType: "ProduceCardGrowEffectType_EffectAdd" },
-      { id: "g-count", effectType: "ProduceCardGrowEffectType_LessonCountAdd" },
+      growEffect("g-lesson", "ProduceCardGrowEffectType_LessonAdd"),
+      growEffect("g-effect", "ProduceCardGrowEffectType_EffectAdd"),
+      growEffect("g-count", "ProduceCardGrowEffectType_LessonCountAdd"),
     ],
+    examEffects: [],
+    examTriggers: [],
+    statusEnchants: [],
+    labels: [],
     growEffectDescriptions: [
       { type: "ProduceCardGrowEffectType_LessonAdd", produceCardCustomizeDescription: "パラメータ+" },
       { type: "ProduceCardGrowEffectType_EffectAdd", produceCardCustomizeDescription: "効果追加" },
@@ -113,13 +122,15 @@ function build(edit: (f: { tables: SkillCardTables; skills: RawProduceSkill[] })
 }
 const find = (cards: readonly SkillCard[], id: string, upgrade = 0): SkillCard | undefined => cards.find((c) => c.id === id && c.upgrade === upgrade);
 
+const growEffect = (id: string, effectType: string) => ({ id, effectType, value: 0, playProduceExamTriggerId: "", playEffectProduceExamTriggerId: "", targetPlayEffectProduceExamTriggerIds: [], playProduceExamEffectId: "", targetPlayProduceExamEffectIds: [], produceCardStatusEnchantId: "", playMovePositionType: "" });
+
 describe("the cards", () => {
   test("are every released row exactly once, at every upgrade level, and no row released later", () => {
     const { tables } = fixture();
     const released = tables.cards.filter((c) => c.id !== "p_card-01-act-3_900");
     const built = build().cards.map((c) => `${c.id}:${c.upgrade}`);
     expect(built.toSorted()).toEqual(released.map((c) => `${c.id}:${c.upgradeCount}`).toSorted());
-    expect(built).toHaveLength(13);
+    expect(built).toHaveLength(14);
     expect(built).toContain("p_card-01-act-1_002:2");
     expect(built).toContain("p_card-00-act-0_001:0"); // released exactly now
   });
@@ -157,6 +168,7 @@ describe("the cards", () => {
     expect(find(cards, "p_card-00-men-0_003")?.origin).toEqual({ tag: "starter", supportCard: null, idolCard: null });
     expect(find(cards, "p_card-01-ido-3_001")?.origin).toEqual({ tag: "idolUnique", supportCard: null, idolCard: "i_card-hski-3-000" });
     expect(find(cards, "p_card-01-sup-3_001")?.origin).toEqual({ tag: "none", supportCard: "s_card-3-0001", idolCard: null });
+    expect(find(cards, "p_card-01-sup-3_002")?.origin).toEqual({ tag: "none", supportCard: "s_card-3-0002", idolCard: null });
     expect(find(cards, "p_card-00-acc-0_002")?.type).toBe("trouble");
     expect(find(cards, "p_card-01-act-100_003")?.rarity).toBe("Legend");
   });

@@ -108,6 +108,15 @@ Each milestone is one issue and one branch, merged through a pull request into `
 - Observation: a Bun script that writes a large output to stdout and then calls `process.exit()` loses the end of it when stdout is a pipe. A 330,000-byte write followed at once by `process.exit(0)` arrived as 82,176 to 139,264 bytes over five runs, with exit 0; awaiting the write's callback before exiting delivered all of it every time. A listing of the public bucket is about 3,091 keys, in that range.
   Evidence: two scratch scripts read by Python's `subprocess.run(stdout=PIPE)`, run 2026-12-01 with Bun 1.4.3; first reproduced by the Codex review of #40's branch. Consequence: `src/r2-object.ts list` awaits its write and prints the keys as JSON with their count, and `images/r2.py` refuses an output that is not whole (L39).
 
+- Observation: in mid-December 2026 the game gave every support card's event card (60 of them) the search tag `support-unique`, which had been empty before. `buildSkillCards` stops on a tag it does not know, so from then on no run published anything; the fix is read as the format's "none", neither a starter nor a P-idol's card (#46). The runs had been marked failed since 2026-11-27 for another reason, the comparison's difference that #34 settles, which is on `develop` and not yet on `main`; those runs still published.
+  Evidence: `p_card-00-sup-2_025 level 0: unknown search tag "support-unique"` in the logs of the runs from 2026-12-15 on, reproduced from a fresh copy of the tables on 2026-12-19.
+
+- Observation: a skill card's text alone does not say what a higher level changes. Of the cards a deck may hold twice, 145 rows at level 2 or 3 have the same text as level 1 and differ only in stamina (愛嬌 costs 4, 3 and 2 at `+`, `++` and `+++`). The stamina paid past 元気 is always the text's first line (228 rows of 228), the other stamina never.
+  Evidence: counted over the 1,873 rows of `ProduceCard` fetched on 2026-12-19.
+
+- Observation: the game marks in a skill card's text what a customization can change. Each number and empty place has a kind (`ExamDescriptionType_CustomizeEffectValue1`, `…EffectAdd`), each piece names the effect, condition or 成長 it comes from, and `ProduceExamEffect` has the finished line of an effect a customization adds or swaps in (`customizeProduceDescriptions`). So a customized text can be written without composing any words.
+  Evidence: all 747 rows that can be customized, with all 7,995 combinations, are written with no exception on the tables of 2026-12-19 (#50).
+
 ## Decision Log
 
 The decisions are numbered L1, L2, … Decisions that outlive this plan are also ADRs under `docs/adr/`; the ADR is the durable record.
@@ -267,6 +276,26 @@ The decisions are numbered L1, L2, … Decisions that outlive this plan are also
 - Decision: L39 — what is already stored is learned by listing both buckets through R2's S3 API (ListObjectsV2, 1,000 keys a page): the public bucket under `img/` and every master, about eight requests a run. A file counts as stored only when both its master and its public copy are listed. This replaces L21's one HEAD per image to the public address (#40). A failed listing is retried after 5 and 20 seconds and then stops the command. Only a whole listing counts: a reply that is not a complete ListBucketResult, a page with a missing or repeated continuation token, or a command output whose key count does not match is an error, never "nothing stored" or a partial set. `extract.py` and `upload.py` therefore need the key pair, on a person's machine too, unless `--all` or `--assume-empty` skips the listing. The HEAD checks are deleted, with no fallback.
   Rationale: about 6,000 uncached HEADs a run drew a 429 or a dropped connection now and then, and one of them stopped the run (Surprises & Discoveries, 2026-11-29; #35 only retried them). Of L21's reasons, "Wrangler cannot list a bucket" went with L38, since the run now signs S3 requests itself. A listing reads the bucket, not the address's cache, so the three-minute memory of a 404 no longer needs a query string, and a missing master is now seen directly instead of being inferred from its public copy. "Needs no credentials" is what was given up: the user chose one code path over keeping the HEADs as a fallback for a machine without the pair (job #44, A), since whoever uploads already holds it. A list of stored files kept in the bucket was rejected: it is a second record that can drift from the bucket. A Worker that lists was rejected by ADR 0003. The listing costs about eight Class A operations a run, about 500 a month of the 1 million free.
   Date/Author: 2026-12-01, user (job #41 A, then job #44 A), on the agent's recommendation.
+
+- Decision: L40 — a fifth format, `skill-card-texts` version 1, says what each skill card does at each level: its text, its stamina and its 重複不可 flag, for the same rows as `skill-cards`. The text is a list of lines, each a list of the game's own pieces, not one string; `<nobr>` marks and the empty places for customizations are left out, and the builder stops on any other mark, on an empty piece of a kind it does not know, and on a level the table lists twice.
+  Rationale: gkms-tops shows the text at the level a duplicated card is raised to, with what changed marked, and numbers are pieces of their own. Without the stamina, 145 of those rows would look unchanged.
+  Date/Author: 2026-12-19, agent, for #46.
+
+- Decision: L41 — a second pointer, `data/latest.v2.json`, names every format; `data/latest.v1.json` is written from it and names only the four formats it can. The next pointer is worked out from version 2, or from version 1 at a site that has no other. Version 2 is uploaded first, so an upload that stops between the two is finished by the next run, with no second release of the same content. Until then, or while a browser still keeps one of them (five minutes), the two can name different releases; each release they name is there and whole, and an app reads one pointer, never both.
+  Rationale: version 1 takes a closed list of names, so naming a fifth format there would make every app that reads it refuse the whole pointer. ADR 0004 has an addendum.
+  Date/Author: 2026-12-19, agent, for #46.
+
+- Decision: L42 — the larger P-item icon #46 also asked for is not made.
+  Rationale: gkms-tops now uses gakumas-tools' pictures, and no other app asked for it.
+  Date/Author: 2026-12-19, agent; the change of pictures was the user's.
+
+- Decision: L43 — a sixth format, `skill-card-customized-texts` version 1, says what each card does once customized: its text and stamina with every combination of its customizations' steps, also past the number of them the game allows. The builder writes each customization into the game's own pieces, in the tables' own words, and stops on anything that does not fit.
+  Rationale: gkms-tops has to show a customized card's text. An app would otherwise need the game's rules for it, and four more tables. Every combination is 7,995 texts in 2.5 MB, which an app looks up. Combinations past the limit are there because gakumas-tools and gkms-tops let a person pick them.
+  Date/Author: 2026-12-19, agent, for #50; that the text must follow the customizations is the user's.
+
+- Decision: L44 — a customization that raises a number raises it on every effect of its kind that the card has at once, under a condition too, and not inside a lasting or delayed effect.
+  Rationale: gakumas-tools' simulator adds a card's 成長 to each of its direct gains, and the game's table gives a lasting effect another type. Nine cards have a second number this decides (メイクアップ, コール＆レスポンス); it has not been checked in the game. A step replaces the one before it: the table's steps 1, 2 and 5 are the simulator's totals.
+  Date/Author: 2026-12-19, agent, for #50.
 
 ## Outcomes & Retrospective
 
@@ -629,3 +658,7 @@ Revision note, 2026-11-16 (#26, #23, after a Codex review of the branch): decisi
 Revision note, 2026-11-29 (#35): Surprises & Discoveries records the HEADs the address leaves unanswered, and that the image check now asks them again before it stops the run.
 
 Revision note, 2026-12-01 (#40): decision L39 replaces L21's per-image HEADs with a listing of both buckets through R2's S3 API. After a Codex review of the branch, Surprises & Discoveries records that a Bun output cut short at exit had made a partial listing possible, and L39 now says that only a whole listing counts. Three Codex rounds hardened the page parser to fail closed on anything but a whole, well-formed ListObjectsV2 page. Two findings were answered, not changed: a failed request still logs R2's error code beside its status, as L38's review settled, since the code is what makes a refusal diagnosable; and `extract.py` and `upload.py` exit 1, not the list command's 3, when the key pair is missing, since no caller tells the codes apart and the reason is printed.
+
+Revision note, 2026-12-19 (#46): decisions L40 to L42 add the skill cards' texts and the second pointer, for gkms-tops. Surprises & Discoveries records the search tag that stopped the runs from publishing.
+
+Revision note, 2026-12-19 (#50): decisions L43 and L44 add the customized skill cards' texts, for gkms-tops.

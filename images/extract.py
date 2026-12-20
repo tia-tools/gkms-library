@@ -2,7 +2,7 @@
 Downloads the images the data names from the game's asset servers and writes, per file, a lossless
 master (out/masters/) and its public copy at display size (out/site/img/...).
 
-    uv run extract.py --site ../out/site               # what the data names and the address does not serve yet
+    uv run extract.py --site ../out/site               # what the data names and the buckets do not hold yet
     uv run extract.py --site ../out/site --all         # everything the data names, whatever is stored (the first run)
     uv run extract.py --site ../out/site --only 'img_sd_' --force
 
@@ -22,14 +22,13 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import time
 from pathlib import Path
 
 from decode import DecodeError, decode_texture
 from local_files import complete_on_disk, master_path, public_path, start_summary
 from renditions import MANIFEST_PATTERNS, file_name_for, master_rendition, object_name_for, public_rendition
 from site_data import read_site_data, reader_for
-from stored import DEFAULT_BASE_URL, ask_all, served_by
+from stored import stored_files
 from uploads import names_digest, plan_extraction
 from wanted import wanted_file_names
 
@@ -69,8 +68,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--site", default=str(HERE.parent / "out" / "site"), help="where the data is read from: a directory mirroring the public bucket, or the public address")
     ap.add_argument("--out", type=Path, default=HERE.parent / "out", help="working directory (default: out/ at the repository root)")
-    ap.add_argument("--base-url", default=DEFAULT_BASE_URL, help="the public address asked what it already serves")
-    ap.add_argument("--all", action="store_true", help="do not ask the address: extract everything the data names that is not on disk")
+    ap.add_argument("--all", action="store_true", help="do not list the buckets: extract everything the data names that is not on disk")
     ap.add_argument("--only", help="regex; consider only file names it matches")
     ap.add_argument("--limit", type=int, help="process at most this many images")
     ap.add_argument("--force", action="store_true", help="extract again images already complete on disk")
@@ -81,12 +79,12 @@ def main() -> int:
     # A summary speaks for the whole of the data only when this run looked at all of it.
     whole = not args.only and not args.limit
     start_summary(args.out, named_digest=names_digest(named), extraction_complete=False)
-    stored = set() if args.all else ask_all(wanted, served_by(args.base_url, str(int(time.time()))))
+    stored = set() if args.all else stored_files(wanted)
     manifest = load_manifest()
     on_disk = set() if args.force else complete_on_disk(args.out, wanted)
     plan = plan_extraction(wanted, offered_file_names(manifest), stored, on_disk)
     names = list(plan.to_extract[: args.limit] if args.limit else plan.to_extract)
-    print(f"manifest {manifest.version}: the data names {len(wanted)} image(s); {len(stored)} served by {args.base_url}; {len(names)} to extract; {len(plan.not_offered)} not offered by the game")
+    print(f"manifest {manifest.version}: the data names {len(wanted)} image(s); {len(stored)} stored in both buckets; {len(names)} to extract; {len(plan.not_offered)} not offered by the game")
     for name in plan.not_offered:
         print("not offered", name)
 

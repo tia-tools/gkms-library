@@ -37,6 +37,9 @@ const TAGS = new Map<string, SkillCard["origin"]["tag"]>([
   ["", "none"],
   ["starter", "starter"],
   ["idol-unique", "idolUnique"],
+  // A support card's event card, tagged since mid-December 2026 and untagged before. It is neither a
+  // starter nor a P-idol's, which is what the format's "none" says, and `origin.supportCard` names the card.
+  ["support-unique", "none"],
 ]);
 
 /** The scenario group of 初星アイドルフェスティバル (H.I.F.) in MemoryAbility.produceGroupIds. */

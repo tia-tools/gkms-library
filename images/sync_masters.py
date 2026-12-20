@@ -24,7 +24,7 @@ from typing import Callable
 
 from r2 import get
 from site_data import read_site_data, reader_for
-from stored import DEFAULT_BASE_URL
+from site_data import DEFAULT_ADDRESS
 from uploads import MASTERS_BUCKET
 from wanted import wanted_file_names
 
@@ -48,7 +48,7 @@ def sync(names: list[str], dest: Path, fetch: Callable[[str, str, Path], None] =
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dest", type=Path, required=True, help="the directory the masters go to")
-    ap.add_argument("--site", default=DEFAULT_BASE_URL, help="where the published data is read from: the public address, or a directory mirroring it")
+    ap.add_argument("--site", default=DEFAULT_ADDRESS, help="where the published data is read from: the public address, or a directory mirroring it")
     ap.add_argument("--only", help="regex; download only masters whose file name it matches")
     args = ap.parse_args()
 

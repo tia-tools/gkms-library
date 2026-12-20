@@ -154,13 +154,14 @@ describe("update.yml", () => {
 
 describe("cloudflare-token.yml", () => {
   const { wf } = read("cloudflare-token.yml");
-  const steps = allSteps(wf);
+  const steps = stepsOf(wf, "check");
 
-  test("runs on Monday mornings in Japan and by hand, and can do nothing but mint an OIDC token", () => {
+  test("runs on Monday mornings in Japan and by hand, and its check can do nothing but mint an OIDC token", () => {
     expect(Object.keys(wf.on).toSorted()).toEqual(["schedule", "workflow_dispatch"]);
     expect(wf.on["schedule"]).toEqual([{ cron: "17 9 * * 1", timezone: "Asia/Tokyo" }]);
     expect(wf.permissions).toEqual({});
-    expect(Object.values(wf.jobs).map((job) => job.permissions)).toEqual([{ "id-token": "write" }]);
+    expect(Object.keys(wf.jobs)).toEqual(["check", "keep-alive"]);
+    expect(wf.jobs["check"]?.permissions).toEqual({ "id-token": "write" });
   });
 
   test("checks the very token update.yml uploads with, as an account-owned token, through nudge", () => {
@@ -173,4 +174,30 @@ describe("cloudflare-token.yml", () => {
     expect(uploading?.env?.["CLOUDFLARE_API_TOKEN"]).toBe(token);
     expect(uploading?.env?.["CLOUDFLARE_ACCOUNT_ID"]).toBe(account);
   });
+});
+
+// GitHub disables a public repository's schedules after 60 days without activity; that re-enabling prevents it is
+// likely, not documented or proven (Taka499/nudge, decision A31).
+describe("every scheduled workflow re-enables itself", () => {
+  for (const name of FILES.filter((file) => "schedule" in read(file).wf.on)) {
+    test(`${name}: a job of its own, waiting for nothing, that may only manage workflows`, () => {
+      const job: unknown = read(name).wf.jobs["keep-alive"];
+      expect(job).toEqual({
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 5,
+        permissions: { actions: "write" },
+        steps: [
+          {
+            name: "Re-enable this workflow",
+            env: { GH_TOKEN: "${{ github.token }}" },
+            run: [
+              `state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${name}" --jq .state)"`,
+              `if [ "$state" != disabled_manually ]; then gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/${name}/enable"; fi`,
+              "",
+            ].join("\n"),
+          },
+        ],
+      });
+    });
+  }
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { parse as parseLatest, type Latest } from "../formats/latest.v1.ts";
-import { type Built, fewerEntries, fileText, nextPointer, pointerText, releaseName, releasePath, sha256Hex } from "./release.ts";
+import { parse as parseLatest, type Latest } from "../formats/latest.v2.ts";
+import { type Built, fewerEntries, fileText, nextPointer, releaseName, releasePath, sha256Hex } from "./release.ts";
 
 const NOW = new Date("2026-11-10T03:00:59.999Z");
 const idols = (text: string, entries = 13): Built => ({ format: "idols", formatVersion: 1, text, entries });
@@ -28,7 +28,7 @@ describe("nextPointer", () => {
     expect(fresh.map((f) => f.format)).toEqual(["items", "idols"]);
     expect(pointer.files.map((f) => f.format)).toEqual(["idols", "items"]);
     expect(pointer.files[0]).toEqual({ format: "idols", formatVersion: 1, release: `20261110T0300Z-${sha256Hex("A").slice(0, 8)}`, path: `data/idols/v1/20261110T0300Z-${sha256Hex("A").slice(0, 8)}.json`, sha256: sha256Hex("A"), entries: 13 });
-    expect(parseLatest(JSON.parse(pointerText(pointer)))).toEqual(pointer);
+    expect(parseLatest(pointer)).toEqual(pointer);
   });
 
   test("content that hashes as the previous release makes no new release and keeps the old entry, name and time included", () => {
@@ -36,7 +36,7 @@ describe("nextPointer", () => {
     const later = new Date("2026-11-11T03:00:00Z");
     const { pointer, fresh } = nextPointer(first, [idols("A"), items("B")], later);
     expect(fresh).toEqual([]);
-    expect(pointerText(pointer)).toBe(pointerText(first));
+    expect(pointer).toEqual(first);
   });
 
   test("every built file is named with the entry that points at it, new or kept, so all can be written", () => {

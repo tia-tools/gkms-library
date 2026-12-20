@@ -12,6 +12,7 @@ from typing import Any, Callable
 POINTER_PATH = "data/latest.v1.json"
 FORMATS = ("idols", "items", "skill-cards", "support-cards")
 USER_AGENT = "gkms-library-images/0.1"
+DEFAULT_ADDRESS = "https://gkms-library.tia.run"
 
 
 def _read_address(base_url: str, path: str) -> str:

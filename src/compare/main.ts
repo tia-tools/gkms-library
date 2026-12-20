@@ -12,7 +12,7 @@
 
 import { parse as parseIdols } from "../../formats/idols.v1.ts";
 import { parse as parseItems } from "../../formats/items.v1.ts";
-import type { Latest } from "../../formats/latest.v1.ts";
+import type { Latest } from "../../formats/latest.v2.ts";
 import { parse as parseSkillCards } from "../../formats/skill-cards.v1.ts";
 import { parse as parseSupportCards } from "../../formats/support-cards.v1.ts";
 import { writeFileSync } from "node:fs";

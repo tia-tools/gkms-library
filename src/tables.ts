@@ -108,6 +108,11 @@ export interface RawProduceCard {
   /** Epoch milliseconds as a string, or "0" for always. */
   viewStartTime: string;
   order: string;
+  stamina: number;
+  forceStamina: number;
+  noDeckDuplication: boolean;
+  /** The pieces of its text; `skill-cards/texts.ts` checks each. */
+  produceDescriptions: unknown[];
 }
 /** One step of a customization kind; the kind's rows share its id. */
 export interface RawCardCustomize {
@@ -120,6 +125,32 @@ export interface RawCardCustomize {
 export interface RawGrowEffect {
   id: string;
   effectType: string;
+  value: number;
+  /** The condition, effect or 成長 it puts in, and those it puts it in place of; empty when it has none. */
+  playProduceExamTriggerId: string;
+  playEffectProduceExamTriggerId: string;
+  targetPlayEffectProduceExamTriggerIds: string[];
+  playProduceExamEffectId: string;
+  targetPlayProduceExamEffectIds: string[];
+  produceCardStatusEnchantId: string;
+  playMovePositionType: string;
+}
+/** An effect of a lesson; `customizeProduceDescriptions` is the line it is on a customized card. */
+export interface RawExamEffect {
+  id: string;
+  effectType: string;
+  customizeProduceDescriptions: unknown[];
+}
+/** A condition: its words for playing the card (…の場合、使用可) and for one effect (…の場合、). */
+export interface RawExamTrigger {
+  id: string;
+  playProduceDescriptions: unknown[];
+  playEffectProduceDescriptions: unknown[];
+}
+/** The 成長 a card has, or a label: a text by its id. */
+export interface RawDescribed {
+  id: string;
+  produceDescriptions: unknown[];
 }
 export interface RawGrowEffectDescription {
   type: string;
@@ -161,6 +192,10 @@ export interface SkillCardTables {
   customizes: RawCardCustomize[];
   growEffects: RawGrowEffect[];
   growEffectDescriptions: RawGrowEffectDescription[];
+  examEffects: RawExamEffect[];
+  examTriggers: RawExamTrigger[];
+  statusEnchants: RawDescribed[];
+  labels: RawDescribed[];
   memoryAbilities: RawMemoryAbility[];
   guideCategories: RawGuideCategory[];
   characters: RawCharacter[];
@@ -287,6 +322,18 @@ export async function loadTables(opts: LoadOptions = {}): Promise<Tables> {
   };
 }
 
+const GROW_EFFECT_FIELDS: FieldTypes<RawGrowEffect> = {
+  id: "string",
+  effectType: "string",
+  value: "number",
+  playProduceExamTriggerId: "string",
+  playEffectProduceExamTriggerId: "string",
+  targetPlayEffectProduceExamTriggerIds: "string[]",
+  playProduceExamEffectId: "string",
+  targetPlayProduceExamEffectIds: "string[]",
+  produceCardStatusEnchantId: "string",
+  playMovePositionType: "string",
+};
 const PRODUCE_CARD_FIELDS: FieldTypes<RawProduceCard> = {
   id: "string",
   upgradeCount: "number",
@@ -303,6 +350,10 @@ const PRODUCE_CARD_FIELDS: FieldTypes<RawProduceCard> = {
   maxCustomizeCount: "number",
   viewStartTime: "string",
   order: "string",
+  stamina: "number",
+  forceStamina: "number",
+  noDeckDuplication: "boolean",
+  produceDescriptions: "list",
 };
 
 /**
@@ -310,16 +361,20 @@ const PRODUCE_CARD_FIELDS: FieldTypes<RawProduceCard> = {
  * reads it, with the fields the H.I.F. abilities need.
  */
 export async function loadSkillCardTables(opts: LoadOptions = {}): Promise<SkillCardTables> {
-  const [cards, customizes, growEffects, growEffectDescriptions, memoryAbilities, guideCategories, characters] = await Promise.all([
+  const [cards, customizes, growEffects, growEffectDescriptions, examEffects, examTriggers, statusEnchants, labels, memoryAbilities, guideCategories, characters] = await Promise.all([
     loadTypedTable<RawProduceCard>("ProduceCard", PRODUCE_CARD_FIELDS, opts),
     loadTypedTable<RawCardCustomize>("ProduceCardCustomize", { id: "string", customizeCount: "number", description: "string", overwriteProduceCardGrowEffectType: "string", produceCardGrowEffectIds: "string[]" }, opts),
-    loadTypedTable<RawGrowEffect>("ProduceCardGrowEffect", { id: "string", effectType: "string" }, opts),
+    loadTypedTable<RawGrowEffect>("ProduceCardGrowEffect", GROW_EFFECT_FIELDS, opts),
     loadTypedTable<RawGrowEffectDescription>("ProduceDescriptionProduceCardGrowEffect", { type: "string", produceCardCustomizeDescription: "string" }, opts),
+    loadTypedTable<RawExamEffect>("ProduceExamEffect", { id: "string", effectType: "string", customizeProduceDescriptions: "list" }, opts),
+    loadTypedTable<RawExamTrigger>("ProduceExamTrigger", { id: "string", playProduceDescriptions: "list", playEffectProduceDescriptions: "list" }, opts),
+    loadTypedTable<RawDescribed>("ProduceCardStatusEnchant", { id: "string", produceDescriptions: "list" }, opts),
+    loadTypedTable<RawDescribed>("ProduceDescriptionLabel", { id: "string", produceDescriptions: "list" }, opts),
     loadTypedTable<RawMemoryAbility>("MemoryAbility", { id: "string", skillId: "string", produceGroupIds: "string[]" }, opts),
     loadTypedTable<RawGuideCategory>("ProduceGuideProduceCardCategory", { label: "string", produceCardIds: "string[]" }, opts),
     loadTypedTable<RawCharacter>("Character", { id: "string", lastName: "string", firstName: "string", isPlayable: "boolean", order: "number" }, opts),
   ]);
-  return { cards, customizes, growEffects, growEffectDescriptions, memoryAbilities, guideCategories, characters };
+  return { cards, customizes, growEffects, growEffectDescriptions, examEffects, examTriggers, statusEnchants, labels, memoryAbilities, guideCategories, characters };
 }
 
 /** ProduceItem's rows with the plain facts the items file publishes, each field typed. */

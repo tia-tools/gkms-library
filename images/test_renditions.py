@@ -16,7 +16,7 @@ def test_each_kind_of_image_is_told_apart_by_its_name():
 
 
 def test_skill_card_icons_of_every_kind_the_game_has_are_recognised():
-    for kind in ["act", "men", "ido", "sup", "acc"]:
+    for kind in ["act", "men", "ido", "sup", "acc", "ref"]:
         assert kind_of(f"img_general_skillcard_{kind}-3_029.webp") == SKILLCARD, kind
     assert kind_of("img_general_skillcard_ido-100_039.webp") == SKILLCARD
     assert kind_of("img_general_skillcard_xyz-3_029.webp") is None
@@ -53,7 +53,7 @@ def test_the_manifest_patterns_find_exactly_the_four_kinds():
     def found(name: str) -> bool:
         return any(re.search(pattern, name) for pattern in MANIFEST_PATTERNS)
 
-    for name in ["img_general_csprt-3-0016_full.unity3d", "img_general_pitem_2-004.unity3d", "img_general_skillcard_sup-3_001-hski.unity3d", "img_general_skillcard_acc-0_002.unity3d", "img_sd_hski_face-00.unity3d"]:
+    for name in ["img_general_csprt-3-0016_full.unity3d", "img_general_pitem_2-004.unity3d", "img_general_skillcard_sup-3_001-hski.unity3d", "img_general_skillcard_acc-0_002.unity3d", "img_general_skillcard_ref-1_096.unity3d", "img_sd_hski_face-00.unity3d"]:
         assert found(name) and file_name_for(name) is not None, name
     assert not found("img_general_cidol-hski-3-000_1-full.unity3d")
 

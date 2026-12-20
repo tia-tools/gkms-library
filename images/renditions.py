@@ -13,6 +13,8 @@ size is a new prefix, never a rename (docs/plans/EXECPLAN_LIBRARY_ALONE.md, L19)
 Adapted from gakumas-supportcards' scripts/images/thumbnail.py. What changed: skill card icons of
 the kinds `sup` (a support card's event card) and `acc` (a trouble card) are recognised, since the
 library publishes every released skill card; a face has a public copy; public keys start with `img/`.
+The kind `ref` (表現力α and the other cards of the refine customizations, added by the game in
+December 2026) was added for #55.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ FACE = "face"
 _FILE_NAMES: dict[str, re.Pattern[str]] = {
     CARD: re.compile(r"^img_general_csprt-\d-\d{4}_full\.webp$"),
     ITEM: re.compile(r"^img_general_pitem_\d-\d{3}\.webp$"),
-    SKILLCARD: re.compile(r"^img_general_skillcard_(?:act|men|ido|sup|acc)-\d+_\d{3}(?:-[a-z0-9]{4})?\.webp$"),
+    SKILLCARD: re.compile(r"^img_general_skillcard_(?:act|men|ido|sup|acc|ref)-\d+_\d{3}(?:-[a-z0-9]{4})?\.webp$"),
     FACE: re.compile(r"^img_sd_[a-z0-9]{4}_face-\d{2}\.webp$"),
 }
 
@@ -39,7 +41,7 @@ _FILE_NAMES: dict[str, re.Pattern[str]] = {
 MANIFEST_PATTERNS: tuple[str, ...] = (
     r"img_general_csprt-\d-\d{4}_full\.unity3d$",
     r"img_general_pitem_\d-\d{3}\.unity3d$",
-    r"img_general_skillcard_(?:act|men|ido|sup|acc)-\d+_\d{3}(?:-[a-z0-9]{4})?\.unity3d$",
+    r"img_general_skillcard_(?:act|men|ido|sup|acc|ref)-\d+_\d{3}(?:-[a-z0-9]{4})?\.unity3d$",
     r"img_sd_[a-z0-9]{4}_face-\d{2}\.unity3d$",
 )
 

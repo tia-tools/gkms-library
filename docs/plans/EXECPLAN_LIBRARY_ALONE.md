@@ -117,6 +117,9 @@ Each milestone is one issue and one branch, merged through a pull request into `
 - Observation: the game marks in a skill card's text what a customization can change. Each number and empty place has a kind (`ExamDescriptionType_CustomizeEffectValue1`, `…EffectAdd`), each piece names the effect, condition or 成長 it comes from, and `ProduceExamEffect` has the finished line of an effect a customization adds or swaps in (`customizeProduceDescriptions`). So a customized text can be written without composing any words.
   Evidence: all 747 rows that can be customized, with all 7,995 combinations, are written with no exception on the tables of 2026-12-19 (#50).
 
+- Observation: in December 2026 the game added a sixth kind of skill card icon, `ref`: ten cards and their upgrades (表現力α, 判断力α, 応用力α, 適応力α, 完成度α, 習熟度α and four more, 20 rows), tied to the new `card_custom-refine` customizations. The data side read them without a change, but `images/renditions.py` stops on a skill card icon of a kind it does not name, so the first run after the release of 2026-12-20 stopped at "extract images" with nothing uploaded or published. `ref` is now a named kind (#55). The live probe of #45 had not seen it because it read the published data, which did not name these cards yet; only a run that generates first does.
+  Evidence: `img_general_skillcard_ref-1_096.webp is not the name of a skillcard image` in run 50580644190 (2026-12-20 04:25Z, by hand). In the `ProduceCard` table of that day, the icon kinds are `act` 439, `men` 432, `ido` 741, `sup` 240, `acc` 1 and `ref` 20 rows; with `ref` named, the image side reads that day's generated data as 3,140 images, 10 of them `ref`.
+
 ## Decision Log
 
 The decisions are numbered L1, L2, … Decisions that outlive this plan are also ADRs under `docs/adr/`; the ADR is the durable record.
